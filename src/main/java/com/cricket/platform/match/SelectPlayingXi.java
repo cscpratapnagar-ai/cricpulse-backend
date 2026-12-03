@@ -20,6 +20,7 @@ public class SelectPlayingXi {
     public void execute(UUID matchId, Request request, Authentication authentication) {
         requireAuthenticated(authentication);
         requireMatch(matchId);
+        lockMatchForPlayingXi(matchId);
         requireMatchTeam(matchId, request.teamId());
         requireTeamManager(request.teamId(), authentication);
         requirePlayerBelongsToTeam(request.teamId(), request.playerId());
@@ -50,6 +51,11 @@ public class SelectPlayingXi {
         requireAuthenticated(authentication); requireMatch(matchId); requireMatchTeam(matchId, teamId); requireTeamManager(teamId, authentication); requireScheduledMatch(matchId);
         int deleted = jdbc.update("DELETE FROM match_players WHERE match_id = ? AND team_id = ? AND player_id = ?", matchId, teamId, playerId);
         if (deleted == 0) throw new PlayingXiException("PLAYING_XI_PLAYER_NOT_FOUND", "Player is not currently in the Playing XI.");
+    }
+
+    /** Serialize Playing XI changes for a match so concurrent selections cannot exceed 11 players. */
+    private void lockMatchForPlayingXi(UUID matchId) {
+        jdbc.queryForObject("SELECT id FROM matches WHERE id = ? FOR UPDATE", UUID.class, matchId);
     }
 
     private void requireMatch(UUID matchId) { Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM matches WHERE id = ?", Integer.class, matchId); if (count == null || count == 0) throw new PlayingXiException("MATCH_NOT_FOUND", "Match was not found."); }
