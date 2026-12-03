@@ -116,6 +116,9 @@ public class TournamentRegistrationController {
         String status = request.status().trim().toUpperCase(Locale.ROOT);
         if (!List.of("APPROVED", "REJECTED").contains(status))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status must be APPROVED or REJECTED");
+        // Serialize reviews for this registration so concurrent approvals cannot create duplicate teams.
+        jdbc.queryForObject("SELECT id FROM tournament_team_registrations WHERE id=? FOR UPDATE",
+                UUID.class, registrationId);
         RegistrationView registration;
         try {
             registration = getRegistration(registrationId);
@@ -136,6 +139,7 @@ public class TournamentRegistrationController {
                     teamId, registration.teamName(), registration.city(), reviewer);
             jdbc.update("INSERT INTO tournament_teams(tournament_id,team_id,seed) VALUES (?,?,?)",
                     tournamentId, teamId, nextSeed(tournamentId));
+            createTeamRoster(teamId, registrationId);
         }
         jdbc.update("""
                 UPDATE tournament_team_registrations
@@ -144,6 +148,33 @@ public class TournamentRegistrationController {
                 """, status, blank(request.note()), teamId, reviewer, registrationId);
         return withPlayers(getRegistration(registrationId));
     }
+
+    /**
+     * Public tournament registrations do not collect player login credentials or contact details.
+     * Create unclaimed player profiles (nullable email/phone/password) so the roster is immediately
+     * available to squad, Playing XI and scoring workflows without inventing credentials.
+     */
+    private void createTeamRoster(UUID teamId, UUID registrationId) {
+        List<RosterPlayer> roster = jdbc.query("""
+                SELECT full_name, batting_style, bowling_style
+                FROM tournament_team_registration_players
+                WHERE registration_id=?
+                ORDER BY jersey_number NULLS LAST, id
+                """, (rs, row) -> new RosterPlayer(rs.getString("full_name"),
+                rs.getString("batting_style"), rs.getString("bowling_style")), registrationId);
+        for (RosterPlayer player : roster) {
+            UUID userId = UUID.randomUUID();
+            UUID playerId = UUID.randomUUID();
+            jdbc.update("INSERT INTO users(id, full_name, role) VALUES (?, ?, 'PLAYER')",
+                    userId, player.fullName());
+            jdbc.update("INSERT INTO players(id, user_id, batting_style, bowling_style) VALUES (?, ?, ?, ?)",
+                    playerId, userId, player.battingStyle(), player.bowlingStyle());
+            jdbc.update("INSERT INTO team_members(team_id, player_id, role) VALUES (?, ?, 'PLAYER')",
+                    teamId, playerId);
+        }
+    }
+
+    private record RosterPlayer(String fullName, String battingStyle, String bowlingStyle) {}
 
     private int nextSeed(UUID tournamentId) {
         Integer seed = jdbc.queryForObject("SELECT COALESCE(MAX(seed),0)+1 FROM tournament_teams WHERE tournament_id=?",
