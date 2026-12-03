@@ -48,6 +48,9 @@ class TournamentRegistrationRosterTest {
         verify(jdbc).update(
                 contains("INSERT INTO team_members(team_id, player_id, role)"),
                 eq(teamId), any(UUID.class));
+        verify(jdbc, times(2)).update(
+                contains("INSERT INTO team_members(team_id, player_id, role)"),
+                eq(teamId), any(UUID.class));
 
         // Public registration has no player email, phone or password fields.
         verify(jdbc, never()).update(contains("password_hash"), any(Object[].class));
