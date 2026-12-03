@@ -59,6 +59,24 @@ public class MatchController {
         return new BroadcastAccessResponse(id, true);
     }
 
+    @GetMapping("/{id}/broadcast-access-status")
+    BroadcastAccessStatus broadcastAccessStatus(@PathVariable UUID id, Authentication authentication) {
+        requireAuthenticated(authentication);
+        MatchTeams teams = teamsFor(id);
+        boolean canViewMatch = canAccessEitherTeam(teams.teamAId(), teams.teamBId(), authentication)
+                || isAssignedMatchStaff(id, authentication);
+        if (!canViewMatch) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "You do not have access to this match. Contact the tournament organizer.");
+        }
+
+        boolean permissionGranted = canManageEitherTeam(teams.teamAId(), teams.teamBId(), authentication)
+                || isAssignedMatchStaff(id, authentication, "STREAMER");
+        boolean packageActive = entitlements.hasBroadcastAddonForMatch(id);
+        return new BroadcastAccessStatus(id, permissionGranted, packageActive,
+                permissionGranted && packageActive);
+    }
+
     @GetMapping("/{id}/toss")
     TossResponse getToss(@PathVariable UUID id, Authentication authentication) {
         requireAuthenticated(authentication);
@@ -257,6 +275,9 @@ public class MatchController {
     private record MatchTeams(UUID teamAId, UUID teamBId) {}
 
     public record BroadcastAccessResponse(UUID matchId, boolean allowed) {}
+
+    public record BroadcastAccessStatus(UUID matchId, boolean permissionGranted,
+                                         boolean packageActive, boolean allowed) {}
 
     public record TossRequest(UUID matchId, UUID winnerTeamId, String decision) {}
 
