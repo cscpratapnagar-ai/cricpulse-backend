@@ -5,6 +5,8 @@ const wsUrl = process.env.WS_URL;
 const wsUrlSecondary = process.env.WS_URL_SECONDARY || wsUrl;
 const inningsId = process.env.INNINGS_ID;
 const baseUrl = process.env.BASE_URL;
+const privateTokenA = process.env.PRIVATE_TOKEN_A;
+const privateTokenB = process.env.PRIVATE_TOKEN_B;
 const readyFile = process.env.WS_READY_FILE;
 const doneFile = process.env.WS_DONE_FILE;
 const outputFile = process.env.WS_OUTPUT_FILE;
@@ -13,8 +15,8 @@ const expectedNonStriker = process.env.STRIKER_ID;
 const dismissedPlayerId = process.env.DISMISSED_PLAYER_ID;
 const finalBatterId = process.env.FINAL_BATTER_ID;
 
-if (![wsUrl, inningsId, baseUrl, readyFile, doneFile, outputFile, expectedStriker, expectedNonStriker, dismissedPlayerId, finalBatterId].every(Boolean)) {
-  throw new Error("WS_URL, INNINGS_ID, BASE_URL, WS_READY_FILE, WS_DONE_FILE, WS_OUTPUT_FILE, NEW_BATTER_ID and STRIKER_ID are required");
+if (![wsUrl, inningsId, baseUrl, readyFile, doneFile, outputFile, expectedStriker, expectedNonStriker, dismissedPlayerId, finalBatterId, privateTokenA, privateTokenB].every(Boolean)) {
+  throw new Error("WS_URL, INNINGS_ID, BASE_URL, private viewer tokens, output paths and expected batter IDs are required");
 }
 if (typeof WebSocket === "undefined") throw new Error("Node.js 22+ built-in WebSocket is required");
 
@@ -36,7 +38,7 @@ function sendFrame(socket, command, headers = {}) {
   socket.send(`${command}\n${headerText}\n\n\0`);
 }
 
-function connect(url = wsUrl, onPayload = () => {}) {
+function connect(url = wsUrl, destination = `/topic/public/innings/${inningsId}`, token = null, onPayload = () => {}) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     let buffer = "";
@@ -46,7 +48,7 @@ function connect(url = wsUrl, onPayload = () => {}) {
       reject(new Error("Timed out connecting and subscribing to public STOMP topic"));
     }, 15000);
     socket.addEventListener("open", () => {
-      sendFrame(socket, "CONNECT", { "accept-version": "1.2", "heart-beat": "0,0" });
+      sendFrame(socket, "CONNECT", { "accept-version": "1.2", "heart-beat": "0,0", ...(token ? { Authorization: `Bearer ${token}` } : {}) });
     });
     socket.addEventListener("message", async event => {
       try {
@@ -61,7 +63,7 @@ function connect(url = wsUrl, onPayload = () => {}) {
           if (frame.command === "CONNECTED" && !subscribed) {
             sendFrame(socket, "SUBSCRIBE", {
               id: `wicket-reconnect-${Date.now()}`,
-              destination: `/topic/public/innings/${inningsId}`,
+              destination,
               ack: "auto"
             });
             subscribed = true;
@@ -90,40 +92,56 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let firstSocket;
 let secondSocket;
 let replicaSocket;
+let privateSocketA;
+let privateSocketB;
 let failure;
 let receivedMessages = [];
 try {
   const messages = [];
   const replicaMessages = [];
+  const privateMessagesA = [];
+  const privateMessagesB = [];
   receivedMessages = messages;
   const messagePromise = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error("Timed out waiting for both committed wicket STOMP events")), 30000);
     globalThis.__resolveWicketMessages = () => {
-      if (messages.length >= 2 && replicaMessages.length >= 2) {
+      if (messages.length >= 2 && replicaMessages.length >= 2 && privateMessagesA.length >= 2 && privateMessagesB.length >= 2) {
         clearTimeout(timeout);
         resolve(messages);
       }
     };
   });
-  firstSocket = await connect(wsUrl, value => {
+  firstSocket = await connect(wsUrl, `/topic/public/innings/${inningsId}`, null, value => {
     messages.push(value);
     globalThis.__resolveWicketMessages?.();
   });
-  replicaSocket = await connect(wsUrlSecondary, value => {
+  replicaSocket = await connect(wsUrlSecondary, `/topic/public/innings/${inningsId}`, null, value => {
     replicaMessages.push(value);
+    globalThis.__resolveWicketMessages?.();
+  });
+  privateSocketA = await connect(wsUrl, `/topic/innings/${inningsId}`, privateTokenA, value => {
+    privateMessagesA.push(value);
+    globalThis.__resolveWicketMessages?.();
+  });
+  privateSocketB = await connect(wsUrlSecondary, `/topic/innings/${inningsId}`, privateTokenB, value => {
+    privateMessagesB.push(value);
     globalThis.__resolveWicketMessages?.();
   });
   fs.writeFileSync(readyFile, "subscribed-on-both-replicas");
   const received = await messagePromise;
   const [runOut, bowled] = received;
-  if (replicaMessages.length !== 2
-      || replicaMessages.some((item, index) => Number(item.eventVersion) !== Number(received[index]?.eventVersion)
-        || item.eventId !== received[index]?.eventId
-        || Number(item.runs) !== Number(received[index]?.runs)
-        || Number(item.wickets) !== Number(received[index]?.wickets)
-        || Number(item.legalBalls) !== Number(received[index]?.legalBalls))) {
-    throw new Error("Cross-replica public viewers did not receive identical committed event IDs, versions and score snapshots");
-  }
+  const assertParity = (label, candidate) => {
+    if (candidate.length !== 2 || candidate.some((item, index) => Number(item.eventVersion) !== Number(received[index]?.eventVersion)
+      || item.eventId !== received[index]?.eventId
+      || Number(item.runs) !== Number(received[index]?.runs)
+      || Number(item.wickets) !== Number(received[index]?.wickets)
+      || Number(item.legalBalls) !== Number(received[index]?.legalBalls))) {
+      throw new Error(`${label} viewers did not receive identical committed event IDs, versions and score snapshots`);
+    }
+  };
+  assertParity("Cross-replica public", replicaMessages);
+  assertParity("Private replica A", privateMessagesA);
+  assertParity("Private replica B", privateMessagesB);
 
   if (runOut.inningsId !== inningsId
       || Number(runOut.runs) !== 1
@@ -153,6 +171,8 @@ try {
 
   firstSocket.close();
   replicaSocket.close();
+  privateSocketA.close();
+  privateSocketB.close();
   await sleep(150);
   secondSocket = await connect(wsUrlSecondary);
   const response = await fetch(baseUrl + "/public/innings/" + inningsId);
@@ -174,16 +194,20 @@ try {
     replicaEventIds: replicaMessages.map(item => item.eventId),
     replicaEventVersions: replicaMessages.map(item => Number(item.eventVersion)),
     crossReplicaParity: true,
+    privateTopicParity: true,
+    authenticatedPrivateViewers: 2,
     recoveredViaReplica: wsUrlSecondary,
     recoveredEventVersion: recovered.eventVersion,
     reconnectSnapshotMatches: true
   }, null, 2));
-  console.log("PASS: public STOMP viewers on both API replicas received identical RUN_OUT and BOWLED events");
+  console.log("PASS: public and authenticated private STOMP viewers on both API replicas received identical RUN_OUT and BOWLED events");
   console.log("PASS: viewer reconnected and recovered the latest committed eventVersion via public REST snapshot");
 } catch (error) {
   failure = error;
   firstSocket?.close();
   replicaSocket?.close();
+  privateSocketA?.close();
+  privateSocketB?.close();
   secondSocket?.close();
   fs.writeFileSync(outputFile, JSON.stringify({ ok: false, error: error.message, messages: receivedMessages }, null, 2));
   console.error(`FAIL: ${error.message}`);

@@ -267,7 +267,7 @@ jobs:
           WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE: ci-rabbitmq-broker-password-only
           WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST: /
         run: |
-          nohup java -jar target/*.jar > "$RUNNER_TEMP/cricpulse-api.log" 2>&1 &
+          nohup java -jar target/*.jar --app.websocket.broker-relay.enabled=true --app.websocket.broker-relay.host=localhost --app.websocket.broker-relay.port=61613 --app.websocket.broker-relay.client-login=ci_broker --app.websocket.broker-relay.client-passcode=ci-rabbitmq-broker-password-only --app.websocket.broker-relay.system-login=ci_broker --app.websocket.broker-relay.system-passcode=ci-rabbitmq-broker-password-only --app.websocket.broker-relay.virtual-host=/ --management.endpoint.health.show-details=always > "$RUNNER_TEMP/cricpulse-api.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/cricpulse-api.pid"
           for i in {1..60}; do
             if curl -fsS http://localhost:8080/actuator/health >/dev/null; then
@@ -293,7 +293,7 @@ jobs:
           WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE: ci-rabbitmq-broker-password-only
           WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST: /
         run: |
-          nohup java -jar target/*.jar > "$RUNNER_TEMP/cricpulse-api-replica-2.log" 2>&1 &
+          nohup java -jar target/*.jar --app.websocket.broker-relay.enabled=true --app.websocket.broker-relay.host=localhost --app.websocket.broker-relay.port=61613 --app.websocket.broker-relay.client-login=ci_broker --app.websocket.broker-relay.client-passcode=ci-rabbitmq-broker-password-only --app.websocket.broker-relay.system-login=ci_broker --app.websocket.broker-relay.system-passcode=ci-rabbitmq-broker-password-only --app.websocket.broker-relay.virtual-host=/ --management.endpoint.health.show-details=always > "$RUNNER_TEMP/cricpulse-api-replica-2.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/cricpulse-api-replica-2.pid"
           for attempt in {1..60}; do
             if curl -fsS http://localhost:8081/actuator/health/readiness >/dev/null; then
@@ -309,8 +309,8 @@ jobs:
       - name: Verify both API replicas have an active RabbitMQ broker relay
         run: |
           for url in http://localhost:8080/actuator/health/readiness http://localhost:8081/actuator/health/readiness; do
-            curl -fsS "$url" | jq -e '.status == "UP"' >/dev/null
-            echo "PASS: broker relay healthy at $url"
+            curl -fsS "$url" | jq -e '.status == "UP" and .components.brokerRelay.details.mode == "stomp-relay"' >/dev/null
+            echo "PASS: RabbitMQ STOMP relay healthy at $url"
           done
 
       - name: Install PostgreSQL 16 client tools for server-version compatibility
@@ -509,7 +509,49 @@ jobs:
           MATCH_ID: ${{ env.E2E_MATCH_ID }}
           API_PID_FILE: ${{ runner.temp }}/cricpulse-api.pid
           API_LOG_FILE: ${{ runner.temp }}/cricpulse-api.log
+          API_READINESS_URL: http://localhost:8080/actuator/health/readiness
+          WEBSOCKET_BROKER_RELAY_ENABLED: 'true'
+          WEBSOCKET_BROKER_RELAY_HOST: localhost
+          WEBSOCKET_BROKER_RELAY_PORT: '61613'
+          WEBSOCKET_BROKER_RELAY_CLIENT_LOGIN: ci_broker
+          WEBSOCKET_BROKER_RELAY_CLIENT_PASSCODE: ci-rabbitmq-broker-password-only
+          WEBSOCKET_BROKER_RELAY_SYSTEM_LOGIN: ci_broker
+          WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE: ci-rabbitmq-broker-password-only
+          WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST: /
         run: bash scripts/e2e-broadcast-performance-recovery.sh
+
+      - name: Certify RabbitMQ broker outage and relay recovery across API replicas
+        env:
+          BASE_URL: http://localhost:8080/api
+          MATCH_ID: ${{ env.E2E_MATCH_ID }}
+        run: |
+          set -euo pipefail
+          docker stop cricpulse-ci-rabbitmq >/dev/null
+          down=false
+          for attempt in {1..30}; do
+            down_a=true
+            down_b=true
+            curl -fsS http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 && down_a=false || true
+            curl -fsS http://localhost:8081/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 && down_b=false || true
+            if [[ "$down_a" == true && "$down_b" == true ]]; then down=true; break; fi
+            sleep 1
+          done
+          [[ "$down" == true ]] || { echo "Both API replicas did not report readiness DOWN after RabbitMQ outage" >&2; exit 1; }
+          echo "PASS: both API replicas withdrew readiness during RabbitMQ outage"
+          docker start cricpulse-ci-rabbitmq >/dev/null
+          recovered=false
+          for attempt in {1..90}; do
+            if curl -fsS http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 \
+              && curl -fsS http://localhost:8081/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1; then
+              recovered=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$recovered" == true ]] || { echo "API replicas did not restore broker relay readiness" >&2; exit 1; }
+          echo "PASS: both API replicas restored readiness after RabbitMQ restart"
+          curl -fsS "$BASE_URL/public/matches/$MATCH_ID/broadcast-state" | jq -e '.innings | length >= 0' >/dev/null
+          echo "PASS: authoritative public broadcast snapshot remained available after broker recovery"
 
       - name: Upload API log on failure
         if: failure()

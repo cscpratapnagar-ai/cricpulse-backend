@@ -14,6 +14,8 @@ trap cleanup EXIT
 
 health_url="$BASE_URL/public/broadcast-health"
 state_url="$BASE_URL/public/matches/$MATCH_ID/broadcast-state"
+readiness_url="${API_READINESS_URL:-$health_url}"
+relay_enabled="${WEBSOCKET_BROKER_RELAY_ENABLED:-false}"
 
 echo "[1/4] Verify broadcast readiness before load"
 curl -fsS --max-time 5 "$health_url" > "$tmp/health-before.json"
@@ -98,13 +100,34 @@ if [[ -z "$jar_path" ]]; then
   echo "Could not locate the packaged application JAR" >&2
   exit 1
 fi
-nohup java -jar "$jar_path" > "$API_LOG_FILE" 2>&1 &
+restart_args=()
+if [[ "$relay_enabled" == "true" ]]; then
+  : "${WEBSOCKET_BROKER_RELAY_HOST:?WEBSOCKET_BROKER_RELAY_HOST is required when relay is enabled}"
+  : "${WEBSOCKET_BROKER_RELAY_PORT:?WEBSOCKET_BROKER_RELAY_PORT is required when relay is enabled}"
+  : "${WEBSOCKET_BROKER_RELAY_CLIENT_LOGIN:?WEBSOCKET_BROKER_RELAY_CLIENT_LOGIN is required when relay is enabled}"
+  : "${WEBSOCKET_BROKER_RELAY_CLIENT_PASSCODE:?WEBSOCKET_BROKER_RELAY_CLIENT_PASSCODE is required when relay is enabled}"
+  : "${WEBSOCKET_BROKER_RELAY_SYSTEM_LOGIN:?WEBSOCKET_BROKER_RELAY_SYSTEM_LOGIN is required when relay is enabled}"
+  : "${WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE:?WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE is required when relay is enabled}"
+  : "${WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST:?WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST is required when relay is enabled}"
+  restart_args+=(
+    --app.websocket.broker-relay.enabled=true
+    "--app.websocket.broker-relay.host=$WEBSOCKET_BROKER_RELAY_HOST"
+    "--app.websocket.broker-relay.port=$WEBSOCKET_BROKER_RELAY_PORT"
+    "--app.websocket.broker-relay.client-login=$WEBSOCKET_BROKER_RELAY_CLIENT_LOGIN"
+    "--app.websocket.broker-relay.client-passcode=$WEBSOCKET_BROKER_RELAY_CLIENT_PASSCODE"
+    "--app.websocket.broker-relay.system-login=$WEBSOCKET_BROKER_RELAY_SYSTEM_LOGIN"
+    "--app.websocket.broker-relay.system-passcode=$WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE"
+    "--app.websocket.broker-relay.virtual-host=$WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST"
+    --management.endpoint.health.show-details=always
+  )
+fi
+nohup java -jar "$jar_path" "${restart_args[@]}" > "$API_LOG_FILE" 2>&1 &
 restarted_pid=$!
 echo "$restarted_pid" > "$API_PID_FILE"
 api_recovered=0
 for attempt in {1..60}; do
-  if curl -fsS --max-time 2 "$health_url" > "$tmp/health-after.json" 2>/dev/null &&
-     jq -e '.status == "UP"' "$tmp/health-after.json" >/dev/null; then
+  if curl -fsS --max-time 2 "$readiness_url" > "$tmp/health-after.json" 2>/dev/null &&
+     { [[ "$relay_enabled" == "true" ]] && jq -e '.status == "UP" and .components.brokerRelay.details.mode == "stomp-relay"' "$tmp/health-after.json" >/dev/null || [[ "$relay_enabled" != "true" ]] && jq -e '.status == "UP"' "$tmp/health-after.json" >/dev/null; }; then
     api_recovered=1
     break
   fi
