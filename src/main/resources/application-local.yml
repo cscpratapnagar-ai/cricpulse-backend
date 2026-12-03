@@ -1,0 +1,8 @@
+# Local-only full-access test account. Never activate the local profile in deployed environments.
+app:
+  local-test-admin:
+    enabled: true
+    full-name: ${LOCAL_TEST_ADMIN_NAME:Shyam Patel}
+    email: ${LOCAL_TEST_ADMIN_EMAIL:shyam.patel@gmail.com}
+    phone: ${LOCAL_TEST_ADMIN_PHONE:9999999999}
+    password: ${LOCAL_TEST_ADMIN_PASSWORD:}
