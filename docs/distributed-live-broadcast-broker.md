@@ -32,3 +32,7 @@ Start docker compose up -d postgres rabbitmq, then run the API with relay enable
 ## Deployment environment file additions
 
 Before a staging or production deployment, add exactly one RABBITMQ_USERNAME and RABBITMQ_PASSWORD entry to the host-owned mode-0600 .env file. Use a dedicated non-guest account name and a randomly generated password of at least 20 characters. Host preflight rejects missing, duplicate, guest, short, and development-placeholder credentials before compose validation or deployment.
+
+## Automated cross-replica public fan-out certification
+
+The backend CI starts two API JVMs against the same PostgreSQL database and RabbitMQ STOMP broker. The real-wicket broadcast E2E performs all scoring commands through API replica A, while an anonymous public STOMP viewer subscribes through replica A and a second anonymous viewer subscribes through replica B before the first delivery is committed. Both viewers must receive the same ordered RUN_OUT and BOWLED event IDs, event versions, runs, wickets, and legal-ball counts. The test then reconnects a public viewer through replica B and verifies that the REST snapshot on the shared API state matches the latest committed event version and score. This proves public topic fan-out across the two CI API processes; it does not claim authenticated private-topic parity or broker-process restart recovery, which remain separate staging certification items.
