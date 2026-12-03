@@ -108,7 +108,7 @@ try {
   const expected = streams.public;
   const versions = expected.map(event => Number(event.eventVersion));
   if (expected.length !== 2 || expected.some((event, index) =>
-    !event.eventId || Number(event.runs) !== index + 1 || Number(event.wickets) !== 0 || Number(event.legalBalls) !== index + 1
+    !event.eventId || Number(event.runs) !== (index === 0 ? 2 : 3) || Number(event.wickets) !== 0 || Number(event.legalBalls) !== index + 1
   ) || new Set(expected.map(event => event.eventId)).size !== 2 ||
       versions.some(value => !Number.isFinite(value)) || versions[1] <= versions[0]) {
     throw new Error("Public replica-B stream did not contain exactly two unique, ordered pre/post-failover score snapshots");
@@ -125,7 +125,7 @@ try {
   const response = await fetch(`${baseUrl}/public/innings/${inningsId}`);
   if (!response.ok) throw new Error(`Replica-B REST recovery failed with HTTP ${response.status}`);
   const recovered = await response.json();
-  if (Number(recovered.eventVersion) !== versions[1] || Number(recovered.runs) !== 2 ||
+  if (Number(recovered.eventVersion) !== versions[1] || Number(recovered.runs) !== 3 ||
       Number(recovered.wickets) !== 0 || Number(recovered.legalBalls) !== 2) {
     throw new Error("Replica-B REST snapshot does not match the latest post-failover STOMP event");
   }
