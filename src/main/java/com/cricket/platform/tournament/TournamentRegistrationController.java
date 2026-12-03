@@ -174,7 +174,7 @@ public class TournamentRegistrationController {
         }
     }
 
-    private record RosterPlayer(String fullName, Integer jerseyNumber, String battingStyle, String bowlingStyle) {}
+    record RosterPlayer(String fullName, Integer jerseyNumber, String battingStyle, String bowlingStyle) {}
 
     private int nextSeed(UUID tournamentId) {
         Integer seed = jdbc.queryForObject("SELECT COALESCE(MAX(seed),0)+1 FROM tournament_teams WHERE tournament_id=?",
