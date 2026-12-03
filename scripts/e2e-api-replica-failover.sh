@@ -67,6 +67,7 @@ request "$BASE_URL" "$token_a" POST "/matches/$match_id/toss" "$(jq -nc --arg ma
 innings="$(request "$BASE_URL" "$token_a" POST "/scoring/innings" "$(jq -nc --arg match "$match_id" --arg team "$TEAM_A_ID" --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{matchId:$match,inningsNumber:1,battingTeamId:$team,strikerId:$striker,nonStrikerId:$non,currentBowlerId:$bowler}')")"
 innings_id="$(jq -r '.id // .inningsId // empty' <<<"$innings")"
 [[ -n "$innings_id" && "$innings_id" != null ]]
+if [[ -n "${GITHUB_ENV:-}" ]]; then echo "E2E_FAILOVER_INNINGS_ID=$innings_id" >> "$GITHUB_ENV"; fi
 request "$BASE_URL" "$token_a" POST "/scoring/innings/$innings_id/opening" "$(jq -nc --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{strikerId:$striker,nonStrikerId:$non,bowlerId:$bowler}')" >/dev/null
 lease_token="$(cat /proc/sys/kernel/random/uuid)"
 request "$BASE_URL" "$token_a" POST "/scoring/innings/$innings_id/lease" "$(jq -nc --arg token "$lease_token" '{leaseToken:$token}')" >/dev/null
