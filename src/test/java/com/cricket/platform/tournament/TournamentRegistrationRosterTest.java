@@ -45,9 +45,6 @@ class TournamentRegistrationRosterTest {
         verify(jdbc).update(
                 contains("INSERT INTO players(id, user_id, jersey_number, batting_style, bowling_style)"),
                 any(UUID.class), any(UUID.class), eq(18), eq("LEFT_HAND"), eq("OFF_SPIN"));
-        verify(jdbc).update(
-                contains("INSERT INTO team_members(team_id, player_id, role)"),
-                eq(teamId), any(UUID.class));
         verify(jdbc, times(2)).update(
                 contains("INSERT INTO team_members(team_id, player_id, role)"),
                 eq(teamId), any(UUID.class));
