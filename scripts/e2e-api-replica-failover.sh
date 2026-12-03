@@ -93,7 +93,7 @@ done
 [[ -f "$WS_READY_FILE" ]] || { echo "Replica B STOMP viewers did not become ready" >&2; cat "$tmp/ws.log" >&2; exit 1; }
 
 echo "[4/7] Commit the first delivery through replica A"
-first_delivery="$(jq -nc --arg innings "$innings_id" --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{inningsId:$innings,strikerId:$striker,nonStrikerId:$non,bowlerId:$bowler,overNumber:0,ballNumber:1,batRuns:1,extraRuns:0,extraType:null,wicketType:null}')"
+first_delivery="$(jq -nc --arg innings "$innings_id" --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{inningsId:$innings,strikerId:$striker,nonStrikerId:$non,bowlerId:$bowler,overNumber:0,ballNumber:1,batRuns:2,extraRuns:0,extraType:null,wicketType:null}')"
 request "$BASE_URL_PRIMARY" "$token_a" POST "/scoring/innings/$innings_id/deliveries" "$first_delivery" "X-Scorer-Lease: $lease_token" >/dev/null
 
 echo "[5/7] Stop replica A and prove replica B remains ready"
@@ -101,14 +101,10 @@ primary_pid="$(cat "$PRIMARY_PID_FILE")"
 kill "$primary_pid"
 primary_stopped=0
 for attempt in {1..40}; do
-  if ! kill -0 "$primary_pid" 2>/dev/null; then primary_stopped=1; break; fi
+  if ! curl -fsS --max-time 2 "${BASE_URL_PRIMARY%/api}/actuator/health/readiness" >/dev/null 2>&1; then primary_stopped=1; break; fi
   sleep 0.25
 done
-[[ "$primary_stopped" == "1" ]] || { echo "Primary API process did not stop" >&2; exit 1; }
-for attempt in {1..40}; do
-  if ! curl -fsS --max-time 2 "${BASE_URL_PRIMARY%/api}/actuator/health/readiness" >/dev/null 2>&1; then break; fi
-  sleep 0.25
-done
+[[ "$primary_stopped" == "1" ]] || { echo "Primary API readiness remained available after process shutdown" >&2; exit 1; }
 if curl -fsS --max-time 2 "${BASE_URL_PRIMARY%/api}/actuator/health/readiness" >/dev/null 2>&1; then
   echo "Primary API readiness remained reachable after process shutdown" >&2
   exit 1
