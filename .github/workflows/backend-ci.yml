@@ -55,7 +55,8 @@ jobs:
           bash -n scripts/e2e-payment-webhook-security.sh
           bash -n scripts/e2e-payment-order-admin-activation.sh
           bash -n scripts/e2e-auth-session-revocation.sh
-          bash -n scripts/e2e-broadcast-performance-recovery.sh\n          bash -n scripts/e2e-rabbitmq-broker-restart.sh
+          bash -n scripts/e2e-broadcast-performance-recovery.sh
+          bash -n scripts/e2e-rabbitmq-broker-restart.sh
           bash -n scripts/production-release-preflight.sh
           bash -n scripts/production-deployment-smoke.sh
           bash -n scripts/postgres-backup-restore-certification.sh
