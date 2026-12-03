@@ -605,6 +605,13 @@ jobs:
           API_BASE_URL: http://localhost:8081/api
           MATCH_ID: ${{ env.E2E_MATCH_ID }}
           PROXY_ADMIN_URL: http://localhost:8474
+          EMAIL: ${{ env.E2E_EMAIL }}
+          PASSWORD: ${{ env.E2E_PASSWORD }}
+          TEAM_A_ID: ${{ env.E2E_TEAM_A_ID }}
+          TEAM_B_ID: ${{ env.E2E_TEAM_B_ID }}
+          STRIKER_ID: ${{ env.E2E_OWNER_PLAYER_ID }}
+          NON_STRIKER_ID: ${{ env.E2E_PLAYER_ID }}
+          BOWLER_ID: ${{ env.E2E_B_PLAYER_ID }}
         run: bash scripts/e2e-network-reconnect.sh
 
       - name: Upload API log on failure
