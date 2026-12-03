@@ -109,7 +109,7 @@ for attempt in {1..40}; do
   if ! curl -fsS --max-time 2 "${BASE_URL_PRIMARY%/api}/actuator/health/readiness" >/dev/null 2>&1; then break; fi
   sleep 0.25
 done
-if curl -fsS --max-time 2 "$BASE_URL_PRIMARY/actuator/health/readiness" >/dev/null 2>&1; then
+if curl -fsS --max-time 2 "${BASE_URL_PRIMARY%/api}/actuator/health/readiness" >/dev/null 2>&1; then
   echo "Primary API readiness remained reachable after process shutdown" >&2
   exit 1
 fi
