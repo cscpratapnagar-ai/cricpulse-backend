@@ -511,6 +511,39 @@ jobs:
           API_LOG_FILE: ${{ runner.temp }}/cricpulse-api.log
         run: bash scripts/e2e-broadcast-performance-recovery.sh
 
+      - name: Certify RabbitMQ broker outage and relay recovery across API replicas
+        env:
+          BASE_URL: http://localhost:8080/api
+          MATCH_ID: ${{ env.E2E_MATCH_ID }}
+        run: |
+          set -euo pipefail
+          docker stop cricpulse-ci-rabbitmq >/dev/null
+          down=false
+          for attempt in {1..30}; do
+            down_a=true
+            down_b=true
+            curl -fsS http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 && down_a=false || true
+            curl -fsS http://localhost:8081/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 && down_b=false || true
+            if [[ "$down_a" == true && "$down_b" == true ]]; then down=true; break; fi
+            sleep 1
+          done
+          [[ "$down" == true ]] || { echo "Both API replicas did not report readiness DOWN after RabbitMQ outage" >&2; exit 1; }
+          echo "PASS: both API replicas withdrew readiness during RabbitMQ outage"
+          docker start cricpulse-ci-rabbitmq >/dev/null
+          recovered=false
+          for attempt in {1..90}; do
+            if curl -fsS http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 \
+              && curl -fsS http://localhost:8081/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1; then
+              recovered=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$recovered" == true ]] || { echo "API replicas did not restore broker relay readiness" >&2; exit 1; }
+          echo "PASS: both API replicas restored readiness after RabbitMQ restart"
+          curl -fsS "$BASE_URL/public/matches/$MATCH_ID/broadcast-state" | jq -e '.innings | length >= 0' >/dev/null
+          echo "PASS: authoritative public broadcast snapshot remained available after broker recovery"
+
       - name: Upload API log on failure
         if: failure()
         uses: actions/upload-artifact@v4
