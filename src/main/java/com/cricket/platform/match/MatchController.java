@@ -70,11 +70,12 @@ public class MatchController {
                     "You do not have access to this match. Contact the tournament organizer.");
         }
 
-        boolean permissionGranted = canManageEitherTeam(teams.teamAId(), teams.teamBId(), authentication)
+        boolean canManageStaff = canManageMatchStaff(id, teams, authentication);
+        boolean permissionGranted = canManageStaff
                 || isAssignedMatchStaff(id, authentication, "STREAMER");
         boolean packageActive = entitlements.hasBroadcastAddonForMatch(id);
         return new BroadcastAccessStatus(id, permissionGranted, packageActive,
-                permissionGranted && packageActive);
+                permissionGranted && packageActive, canManageStaff);
     }
 
     @GetMapping("/{id}/toss")
@@ -199,6 +200,25 @@ public class MatchController {
         return teams;
     }
 
+    private boolean canManageMatchStaff(UUID matchId, MatchTeams teams, Authentication authentication) {
+        boolean admin = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        if (admin || canManageEitherTeam(teams.teamAId(), teams.teamBId(), authentication)) {
+            return true;
+        }
+
+        String principal = authentication.getName();
+        Integer organizer = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM tournament_matches tm
+                JOIN tournaments t ON t.id = tm.tournament_id
+                JOIN users u ON u.id = t.owner_id
+                WHERE tm.match_id = ?
+                  AND (LOWER(TRIM(u.email)) = LOWER(TRIM(?)) OR CAST(u.id AS TEXT) = ?)
+                """, Integer.class, matchId, principal, principal);
+        return organizer != null && organizer > 0;
+    }
+
     private boolean isAssignedMatchStaff(UUID matchId, Authentication authentication) {
         return isAssignedMatchStaff(matchId, authentication, null);
     }
@@ -277,7 +297,7 @@ public class MatchController {
     public record BroadcastAccessResponse(UUID matchId, boolean allowed) {}
 
     public record BroadcastAccessStatus(UUID matchId, boolean permissionGranted,
-                                         boolean packageActive, boolean allowed) {}
+                                         boolean packageActive, boolean allowed, boolean canManageStaff) {}
 
     public record TossRequest(UUID matchId, UUID winnerTeamId, String decision) {}
 
