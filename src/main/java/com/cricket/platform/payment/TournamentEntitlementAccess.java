@@ -33,6 +33,22 @@ public class TournamentEntitlementAccess {
                 "Organizer Pro is required for sponsor placement and sponsor analytics.");
     }
 
+    public boolean hasBroadcastAddonForMatch(UUID matchId) {
+        if (matchId == null) return false;
+        Boolean active = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM tournament_matches tm
+                    JOIN user_entitlements ue ON ue.tournament_id = tm.tournament_id
+                    WHERE tm.match_id = ?
+                      AND ue.package_code = 'BROADCAST_ADDON'
+                      AND ue.revoked_at IS NULL
+                      AND (ue.expires_at IS NULL OR ue.expires_at > now())
+                )
+                """, Boolean.class, matchId);
+        return Boolean.TRUE.equals(active);
+    }
+
     public void requireBroadcastAddonForMatch(UUID matchId) {
         requirePackageForMatch(matchId, "BROADCAST_ADDON",
                 "Broadcast Add-on is required to use broadcast control.");
