@@ -605,7 +605,6 @@ jobs:
           API_BASE_URL: http://localhost:8081/api
           MATCH_ID: ${{ env.E2E_MATCH_ID }}
           PROXY_ADMIN_URL: http://localhost:8474
-          GITHUB_STEP_SUMMARY: ${{ github.step_summary }}
         run: bash scripts/e2e-network-reconnect.sh
 
       - name: Upload API log on failure
