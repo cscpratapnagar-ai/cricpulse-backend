@@ -87,6 +87,8 @@ export WS_URL="${WS_URL/https:\/\//wss:\/\/}"
 export WS_URL_SECONDARY="${WS_URL/8080/8081}"
 export INNINGS_ID="$innings_id"
 export BASE_URL
+export PRIVATE_TOKEN_A="$token_a"
+export PRIVATE_TOKEN_B="$token_b"
 export NEW_BATTER_ID="$NEW_BATTER_ID"
 export FINAL_BATTER_ID="$FINAL_BATTER_ID"
 export FINAL_BATTER_ID="$FINAL_BATTER_ID"
