@@ -35,11 +35,13 @@ public class LiveScoreBroadcastPublicationGuard {
     }
 
     /**
-     * Serializes publication per innings across every API replica. A delayed
-     * AFTER_COMMIT callback cannot publish a snapshot older than one already
-     * sent by another callback/replica. The cursor is committed only after both
-     * broker sends succeed; a crash in the send/commit gap may still duplicate
-     * a version, so consumers must continue to discard duplicate versions.
+     * Serializes publication per innings across every API replica. A callback
+     * is bound to the exact committed state version it represents; if a newer
+     * projection exists when a delayed callback acquires the lock, it is skipped
+     * rather than publishing newer score data with stale event metadata. The
+     * cursor is committed only after both broker sends succeed; a crash in the
+     * send/commit gap may still duplicate a version, so consumers must continue
+     * to discard duplicate versions.
      */
     @Transactional
     public boolean publishIfNewer(LiveScoreCommittedEvent event) {
