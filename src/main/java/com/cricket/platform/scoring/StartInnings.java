@@ -111,6 +111,11 @@ public class StartInnings {
                 match.totalOvers(), targetRuns, request.strikerId(), request.nonStrikerId(), request.currentBowlerId());
 
         jdbc.update("UPDATE innings SET state_version = state_version + 1 WHERE id = ?", id);
+        long stateVersion = jdbc.queryForObject(
+                "SELECT state_version FROM innings WHERE id = ?",
+                Long.class,
+                id
+        );
         jdbc.update("UPDATE matches SET status = 'LIVE', current_innings_id = ? WHERE id = ?", id, request.matchId());
         jdbc.update("INSERT INTO partnerships(innings_id, wicket_number, batter_one_id, batter_two_id, runs, balls, is_current) VALUES (?, 0, ?, ?, 0, 0, TRUE)",
                 id, request.strikerId(), request.nonStrikerId());
@@ -120,6 +125,7 @@ public class StartInnings {
                 UUID.randomUUID(),
                 0,
                 0,
+                stateVersion,
                 "INNINGS_STARTED"
         ));
 
