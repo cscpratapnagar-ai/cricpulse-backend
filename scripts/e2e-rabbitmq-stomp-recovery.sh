@@ -73,7 +73,8 @@ relay_status() {
 }
 
 wait_for_relays() {
-  local expected="$1" timeout="$2" deadline=$((SECONDS + timeout)) a b
+  local expected="$1" timeout="$2" a b
+  local deadline=$((SECONDS + timeout))
   while (( SECONDS < deadline )); do
     a="$(relay_status "$API_A_READINESS_URL" "$tmp/relay-a.json")"
     b="$(relay_status "$API_B_READINESS_URL" "$tmp/relay-b.json")"
