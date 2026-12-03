@@ -77,6 +77,7 @@ export WS_URL="${WS_URL/http:\/\//ws:\/\/}"
 export WS_URL="${WS_URL/https:\/\//wss:\/\/}"
 export INNINGS_ID="$innings_id"
 export BASE_URL="$SECONDARY_BASE_URL"
+export BASE_URL_PRIMARY="$BASE_URL"
 export PRIVATE_TOKEN_A="$token_a"
 export PRIVATE_TOKEN_B="$token_b"
 export WS_READY_FILE="$tmp/ws-ready"
@@ -105,14 +106,14 @@ for attempt in {1..40}; do
 done
 [[ "$primary_stopped" == "1" ]] || { echo "Primary API process did not stop" >&2; exit 1; }
 for attempt in {1..40}; do
-  if ! curl -fsS --max-time 2 "$BASE_URL_PRIMARY/actuator/health/readiness" >/dev/null 2>&1; then break; fi
+  if ! curl -fsS --max-time 2 "${BASE_URL_PRIMARY%/api}/actuator/health/readiness" >/dev/null 2>&1; then break; fi
   sleep 0.25
 done
 if curl -fsS --max-time 2 "$BASE_URL_PRIMARY/actuator/health/readiness" >/dev/null 2>&1; then
   echo "Primary API readiness remained reachable after process shutdown" >&2
   exit 1
 fi
-curl -fsS "$SECONDARY_BASE_URL/actuator/health/readiness" | jq -e '.status == "UP" and .components.brokerRelay.details.mode == "stomp-relay"' >/dev/null
+curl -fsS "${SECONDARY_BASE_URL%/api}/actuator/health/readiness" | jq -e '.status == "UP" and .components.brokerRelay.details.mode == "stomp-relay"' >/dev/null
 
 echo "[6/7] Continue scoring through replica B while replica A is down"
 second_delivery="$(jq -nc --arg innings "$innings_id" --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{inningsId:$innings,strikerId:$striker,nonStrikerId:$non,bowlerId:$bowler,overNumber:0,ballNumber:2,batRuns:1,extraRuns:0,extraType:null,wicketType:null}')"
