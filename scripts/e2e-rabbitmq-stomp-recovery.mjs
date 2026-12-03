@@ -143,8 +143,21 @@ async function reconnect(url, label, messages) {
 }
 
 async function waitForClose(session, label) {
-  const timeout = sleep(45000).then(() => { throw new Error(`${label} viewer did not disconnect during RabbitMQ restart`); });
-  return Promise.race([session.closed, timeout]);
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error(`${label} viewer did not disconnect during RabbitMQ restart`));
+    }, 45000);
+    session.closed.then(
+      result => {
+        clearTimeout(timeout);
+        resolve(result);
+      },
+      error => {
+        clearTimeout(timeout);
+        reject(error);
+      }
+    );
+  });
 }
 
 async function snapshot(apiBase) {
