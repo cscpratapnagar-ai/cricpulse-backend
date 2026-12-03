@@ -86,8 +86,7 @@ public class SecurityConfig {
                     response.sendError(bearerRequest ? HttpServletResponse.SC_UNAUTHORIZED : HttpServletResponse.SC_FORBIDDEN);
                 }))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/login", "/api/auth/logout", "/api/auth/csrf", "/api/auth/forgot-password",
-                                "/api/auth/reset-password", "/api/users",
+                        .requestMatchers("/api/auth/login", "/api/auth/logout", "/api/auth/csrf", "/api/auth/local-password", "/api/users",
                                 "/api/public/**", "/ws/**", "/actuator/health", "/actuator/health/liveness",
                                 "/actuator/health/readiness", "/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
