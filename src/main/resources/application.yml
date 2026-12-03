@@ -1,6 +1,9 @@
 app:
   cors:
     allowed-origin-patterns: http://localhost:4200,https://*.app.github.dev,https://*.cricketpulse.app
+  password-reset:
+    frontend-url: ${PASSWORD_RESET_FRONTEND_URL:http://localhost:4200/reset-password}
+    from: ${PASSWORD_RESET_FROM:no-reply@cricketpulse.app}
   websocket:
     broker-relay:
       enabled: ${WEBSOCKET_BROKER_RELAY_ENABLED:false}
@@ -12,6 +15,17 @@ app:
       system-passcode: ${WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE:local-cricpulse-broker-password}
       virtual-host: ${WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST:/}
 spring:
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   application:
     name: cricketpulse-api
   datasource:
