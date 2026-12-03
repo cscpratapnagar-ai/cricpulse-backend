@@ -579,10 +579,13 @@ jobs:
           API_B_READINESS_URL: http://localhost:8081/actuator/health/readiness
         run: bash scripts/e2e-rabbitmq-broker-restart.sh
 
-      - name: Certify live STOMP delivery after RabbitMQ broker restart
+      - name: Certify automatic STOMP viewer reconnect after RabbitMQ broker restart
         env:
           BASE_URL: http://localhost:8080/api
           SECONDARY_BASE_URL: http://localhost:8081/api
+          BROKER_CONTAINER: cricpulse-ci-rabbitmq
+          API_A_READINESS_URL: http://localhost:8080/actuator/health/readiness
+          API_B_READINESS_URL: http://localhost:8081/actuator/health/readiness
           EMAIL: ${{ env.E2E_EMAIL }}
           OWNER_B_EMAIL: ${{ env.E2E_OWNER_B_EMAIL }}
           PASSWORD: ${{ env.E2E_PASSWORD }}
