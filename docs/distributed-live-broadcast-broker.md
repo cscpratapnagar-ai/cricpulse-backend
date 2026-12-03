@@ -36,3 +36,18 @@ Before a staging or production deployment, add exactly one RABBITMQ_USERNAME and
 ## Automated cross-replica public fan-out certification
 
 The backend CI starts two API JVMs against the same PostgreSQL database and RabbitMQ STOMP broker. The real-wicket broadcast E2E performs all scoring commands through API replica A, while an anonymous public STOMP viewer subscribes through replica A and a second anonymous viewer subscribes through replica B before the first delivery is committed. Both viewers must receive the same ordered RUN_OUT and BOWLED event IDs, event versions, runs, wickets, and legal-ball counts. The test then reconnects a public viewer through replica B and verifies that the REST snapshot on the shared API state matches the latest committed event version and score. The same run also authenticates two independent match owners and subscribes them to the private innings topic through API replicas A and B. Both private viewers must receive the same ordered event IDs, versions, and score snapshots as the public viewers. A dedicated CI step then stops RabbitMQ, requires both API readiness probes to transition DOWN, restarts the broker, waits for both relay health indicators to return UP, and confirms the persisted public broadcast snapshot remains available. This is CI-level outage/readiness and snapshot-recovery evidence; it does not claim zero message interruption during the broker outage, production failover SLOs, or full staging network-partition certification.
+
+
+## Automated API replica failover certification
+
+The backend CI now runs `scripts/e2e-api-replica-failover.sh` with two API replicas sharing PostgreSQL and RabbitMQ:
+
+- Creates an isolated match and obtains an active scorer lease through replica A.
+- Connects an anonymous public viewer and two independently authenticated private viewers through replica B before scoring begins.
+- Commits the first delivery through replica A and requires all three viewers on replica B to receive its committed event.
+- Stops API replica A and verifies its readiness endpoint becomes unavailable while replica B remains ready with its RabbitMQ STOMP relay healthy.
+- Commits the next delivery through replica B using the same persisted scorer lease. This proves that scoring writes continue after the original API replica is lost.
+- Requires the same replica-B public and private subscriptions to receive both ordered event IDs and versions, without duplicate or missing events.
+- Fetches the authoritative REST snapshot through replica B and compares its score and event version with the last STOMP event.
+
+This is a deterministic two-replica process-failure test against CI PostgreSQL and RabbitMQ. It does not establish a production failover SLO, test loss of the shared PostgreSQL or RabbitMQ service, or replace staging checks with real browsers, mobile devices, OBS, vMix, and network interruption.
