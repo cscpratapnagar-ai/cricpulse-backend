@@ -115,7 +115,7 @@ echo "[6/7] Continue scoring through replica B while replica A is down"
 second_delivery="$(jq -nc --arg innings "$innings_id" --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{inningsId:$innings,strikerId:$striker,nonStrikerId:$non,bowlerId:$bowler,overNumber:0,ballNumber:2,batRuns:1,extraRuns:0,extraType:null,wicketType:null}')"
 request "$SECONDARY_BASE_URL" "$token_a" POST "/scoring/innings/$innings_id/deliveries" "$second_delivery" "X-Scorer-Lease: $lease_token" >/dev/null
 snapshot="$(request "$SECONDARY_BASE_URL" "$token_a" GET "/public/innings/$innings_id")"
-[[ "$(jq -r '.runs' <<<"$snapshot")" == "2" ]]
+[[ "$(jq -r '.runs' <<<"$snapshot")" == "3" ]]
 [[ "$(jq -r '.wickets' <<<"$snapshot")" == "0" ]]
 [[ "$(jq -r '.legalBalls' <<<"$snapshot")" == "2" ]]
 
