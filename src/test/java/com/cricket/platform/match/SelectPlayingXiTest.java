@@ -34,8 +34,8 @@ class SelectPlayingXiTest {
                 new SelectPlayingXi.Request(teamId, playerId, true, false, false), auth);
 
         var order = inOrder(jdbc);
-        order.verify(jdbc).queryForObject(contains("FOR UPDATE"), eq(UUID.class), eq(matchId));
-        order.verify(jdbc).queryForObject(contains("is_playing_xi = TRUE"), eq(Integer.class), eq(matchId), eq(teamId));
+        order.verify(jdbc).queryForObject("SELECT id FROM matches WHERE id = ? FOR UPDATE", UUID.class, matchId);
+        order.verify(jdbc).queryForObject("SELECT COUNT(*) FROM match_players WHERE match_id = ? AND team_id = ? AND is_playing_xi = TRUE", Integer.class, matchId, teamId);
         verify(jdbc).update(contains("INSERT INTO match_players"), matchId, teamId, playerId, true, false, false);
     }
 
