@@ -63,14 +63,15 @@ public class MatchController {
     BroadcastAccessStatus broadcastAccessStatus(@PathVariable UUID id, Authentication authentication) {
         requireAuthenticated(authentication);
         MatchTeams teams = teamsFor(id);
-        boolean canViewMatch = canAccessEitherTeam(teams.teamAId(), teams.teamBId(), authentication)
+        boolean canManageStaff = canManageMatchStaff(id, teams, authentication);
+        boolean canViewMatch = canManageStaff
+                || canAccessEitherTeam(teams.teamAId(), teams.teamBId(), authentication)
                 || isAssignedMatchStaff(id, authentication);
         if (!canViewMatch) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "You do not have access to this match. Contact the tournament organizer.");
         }
 
-        boolean canManageStaff = canManageMatchStaff(id, teams, authentication);
         boolean permissionGranted = canManageStaff
                 || isAssignedMatchStaff(id, authentication, "STREAMER");
         boolean packageActive = entitlements.hasBroadcastAddonForMatch(id);
