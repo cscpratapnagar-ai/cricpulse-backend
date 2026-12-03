@@ -51,3 +51,9 @@ The backend CI now runs `scripts/e2e-api-replica-failover.sh` with two API repli
 - Fetches the authoritative REST snapshot through replica B and compares its score and event version with the last STOMP event.
 
 This is a deterministic two-replica process-failure test against CI PostgreSQL and RabbitMQ. It does not establish a production failover SLO, test loss of the shared PostgreSQL or RabbitMQ service, or replace staging checks with real browsers, mobile devices, OBS, vMix, and network interruption.
+
+## Network partition and live viewer reconnect certification
+
+Backend CI routes API replica B's RabbitMQ STOMP relay through a dedicated Toxiproxy TCP proxy while replica A remains connected directly to RabbitMQ. The network-fault E2E applies a 350ms latency toxic with jitter, then a full-duplex timeout toxic to blackhole the broker link. It requires the relay readiness indicator to withdraw during the partition and return UP after both toxics are removed. The test checks that PostgreSQL-backed public broadcast state remains readable throughout, then creates a fresh anonymous STOMP WebSocket connection, completes CONNECT/SUBSCRIBE, and compares the recovered REST snapshot version before and after reconnect.
+
+The Node reconnect check also exercises the client monotonic-version acceptance contract: duplicate and lower event versions are rejected, while a strictly newer version is accepted. This is a controlled TCP latency/blackhole CI certification; Toxiproxy does not simulate RF/mobile packet loss, and the test is not a production latency SLO or a substitute for real OBS/vMix and mobile-network acceptance.
