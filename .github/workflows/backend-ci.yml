@@ -55,7 +55,7 @@ jobs:
           bash -n scripts/e2e-payment-webhook-security.sh
           bash -n scripts/e2e-payment-order-admin-activation.sh
           bash -n scripts/e2e-auth-session-revocation.sh
-          bash -n scripts/e2e-broadcast-performance-recovery.sh
+          bash -n scripts/e2e-broadcast-performance-recovery.sh\n          bash -n scripts/e2e-rabbitmq-broker-restart.sh
           bash -n scripts/production-release-preflight.sh
           bash -n scripts/production-deployment-smoke.sh
           bash -n scripts/postgres-backup-restore-certification.sh
@@ -567,38 +567,14 @@ jobs:
           WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST: /
         run: bash scripts/e2e-broadcast-performance-recovery.sh
 
-      - name: Certify RabbitMQ broker outage and relay recovery across API replicas
+      - name: Certify RabbitMQ broker restart, relay recovery and snapshot continuity
         env:
           BASE_URL: http://localhost:8080/api
           MATCH_ID: ${{ env.E2E_MATCH_ID }}
-        run: |
-          set -euo pipefail
-          docker stop cricpulse-ci-rabbitmq >/dev/null
-          down=false
-          for attempt in {1..30}; do
-            down_a=true
-            down_b=true
-            curl -fsS http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 && down_a=false || true
-            curl -fsS http://localhost:8081/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 && down_b=false || true
-            if [[ "$down_a" == true && "$down_b" == true ]]; then down=true; break; fi
-            sleep 1
-          done
-          [[ "$down" == true ]] || { echo "Both API replicas did not report readiness DOWN after RabbitMQ outage" >&2; exit 1; }
-          echo "PASS: both API replicas withdrew readiness during RabbitMQ outage"
-          docker start cricpulse-ci-rabbitmq >/dev/null
-          recovered=false
-          for attempt in {1..90}; do
-            if curl -fsS http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1 \
-              && curl -fsS http://localhost:8081/actuator/health/readiness | jq -e '.status == "UP"' >/dev/null 2>&1; then
-              recovered=true
-              break
-            fi
-            sleep 2
-          done
-          [[ "$recovered" == true ]] || { echo "API replicas did not restore broker relay readiness" >&2; exit 1; }
-          echo "PASS: both API replicas restored readiness after RabbitMQ restart"
-          curl -fsS "$BASE_URL/public/matches/$MATCH_ID/broadcast-state" | jq -e '.innings | length >= 0' >/dev/null
-          echo "PASS: authoritative public broadcast snapshot remained available after broker recovery"
+          BROKER_CONTAINER: cricpulse-ci-rabbitmq
+          API_A_READINESS_URL: http://localhost:8080/actuator/health/readiness
+          API_B_READINESS_URL: http://localhost:8081/actuator/health/readiness
+        run: bash scripts/e2e-rabbitmq-broker-restart.sh
 
       - name: Certify network partition, STOMP reconnect and snapshot recovery
         env:
