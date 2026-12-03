@@ -13,7 +13,8 @@ import java.util.UUID;
 
 /**
  * Creates an isolated full-access account for local development only.
- * This bean is not loaded by staging, test, or production profiles.
+ * Existing credentials are deliberately preserved on restart; password changes
+ * must go through the explicit local password recovery flow.
  */
 @Component
 @Profile("local")
@@ -51,6 +52,8 @@ public class LocalFullAccessTestAccountSeeder implements ApplicationRunner {
             throw new IllegalStateException("Local full-access test account details are invalid.");
         }
 
+        // Update non-credential profile fields on restart, but never overwrite a password
+        // that was explicitly changed through /api/auth/local-password.
         UUID userId = jdbc.queryForObject(
                 """
                 INSERT INTO users(id, full_name, email, phone, role, password_hash)
@@ -58,8 +61,7 @@ public class LocalFullAccessTestAccountSeeder implements ApplicationRunner {
                 ON CONFLICT (email) DO UPDATE
                     SET full_name = EXCLUDED.full_name,
                         phone = EXCLUDED.phone,
-                        role = 'ADMIN',
-                        password_hash = EXCLUDED.password_hash
+                        role = 'ADMIN'
                 RETURNING id
                 """,
                 UUID.class, UUID.randomUUID(), fullName, email, phone, passwordEncoder.encode(password));
@@ -73,7 +75,6 @@ public class LocalFullAccessTestAccountSeeder implements ApplicationRunner {
                 """,
                 UUID.class, UUID.randomUUID(), userId);
 
-        // Give the local test administrator management access to all existing workspaces.
         jdbc.update(
                 """
                 INSERT INTO tournament_staff(tournament_id, user_id, role)
@@ -87,8 +88,7 @@ public class LocalFullAccessTestAccountSeeder implements ApplicationRunner {
                 ON CONFLICT (team_id, player_id) DO UPDATE SET role = 'MANAGER'
                 """, playerId);
 
-        // Grant every currently implemented paid package against every existing scope.
-        // These are local synthetic entitlements, not payment records and never run outside profile=local.
+        // These are local synthetic entitlements, not payment records.
         jdbc.update(
                 """
                 INSERT INTO user_entitlements
