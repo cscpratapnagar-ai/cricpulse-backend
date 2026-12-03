@@ -75,6 +75,6 @@ class SelectPlayingXiTest {
             if (sql.contains("is_playing_xi = TRUE") && sql.contains("player_id = ?")) return alreadySelected;
             if (sql.contains("is_playing_xi = TRUE")) return currentXi;
             return 1;
-        }).when(jdbc).queryForObject(anyString(), (Class) any(Class.class), any(Object[].class));
+        }).when(jdbc).queryForObject(anyString(), (Class) any(Class.class), (Object[]) any());
     }
 }
