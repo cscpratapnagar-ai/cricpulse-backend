@@ -509,6 +509,15 @@ jobs:
           MATCH_ID: ${{ env.E2E_MATCH_ID }}
           API_PID_FILE: ${{ runner.temp }}/cricpulse-api.pid
           API_LOG_FILE: ${{ runner.temp }}/cricpulse-api.log
+          API_READINESS_URL: http://localhost:8080/actuator/health/readiness
+          WEBSOCKET_BROKER_RELAY_ENABLED: 'true'
+          WEBSOCKET_BROKER_RELAY_HOST: localhost
+          WEBSOCKET_BROKER_RELAY_PORT: '61613'
+          WEBSOCKET_BROKER_RELAY_CLIENT_LOGIN: ci_broker
+          WEBSOCKET_BROKER_RELAY_CLIENT_PASSCODE: ci-rabbitmq-broker-password-only
+          WEBSOCKET_BROKER_RELAY_SYSTEM_LOGIN: ci_broker
+          WEBSOCKET_BROKER_RELAY_SYSTEM_PASSCODE: ci-rabbitmq-broker-password-only
+          WEBSOCKET_BROKER_RELAY_VIRTUAL_HOST: /
         run: bash scripts/e2e-broadcast-performance-recovery.sh
 
       - name: Certify RabbitMQ broker outage and relay recovery across API replicas
