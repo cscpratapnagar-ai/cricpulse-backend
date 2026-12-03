@@ -11,5 +11,6 @@ public record LiveScoreCommittedEvent(
         UUID eventId,
         long sequenceNo,
         int eventVersion,
+        long stateVersion,
         String eventType
 ) {}
