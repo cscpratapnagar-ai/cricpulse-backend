@@ -5,9 +5,6 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -25,7 +22,6 @@ import java.util.List;
 @RequestMapping("/api/auth")
 public class AuthController {
     private final LoginUser loginUser;
-    private final PasswordResetService passwordResetService;
     private final JwtService jwtService;
     private final AccessTokenRevocationService tokenRevocations;
     private final SessionRegistryService sessions;
@@ -34,13 +30,12 @@ public class AuthController {
     private final long tokenExpirationSeconds;
 
     @Autowired
-    public AuthController(LoginUser loginUser, PasswordResetService passwordResetService, JwtService jwtService, AccessTokenRevocationService tokenRevocations,
+    public AuthController(LoginUser loginUser, JwtService jwtService, AccessTokenRevocationService tokenRevocations,
                           SessionRegistryService sessions,
                           @Value("${security.auth.cookie-secure:true}") boolean cookieSecure,
                           @Value("${security.auth.cookie-same-site:Lax}") String cookieSameSite,
                           @Value("${security.jwt.expiration-seconds:86400}") long tokenExpirationSeconds) {
         this.loginUser = loginUser;
-        this.passwordResetService = passwordResetService;
         this.jwtService = jwtService;
         this.tokenRevocations = tokenRevocations;
         this.sessions = sessions;
@@ -48,26 +43,6 @@ public class AuthController {
         this.cookieSameSite = cookieSameSite;
         this.tokenExpirationSeconds = tokenExpirationSeconds;
     }
-
-    @PostMapping("/forgot-password")
-    ResponseEntity<java.util.Map<String, String>> forgotPassword(
-            @Valid @RequestBody ForgotPasswordRequest request, HttpServletRequest httpRequest) {
-        passwordResetService.requestReset(request.email(), httpRequest.getRemoteAddr());
-        return ResponseEntity.ok(java.util.Map.of(
-                "message", "If an account exists for that email, a password reset link has been sent."));
-    }
-
-    @PostMapping("/reset-password")
-    ResponseEntity<java.util.Map<String, String>> resetPassword(
-            @Valid @RequestBody ResetPasswordRequest request) {
-        passwordResetService.resetPassword(request.token(), request.newPassword());
-        return ResponseEntity.ok(java.util.Map.of("message", "Password updated. You can now sign in."));
-    }
-
-    public record ForgotPasswordRequest(@Email @NotBlank @Size(max = 255) String email) {}
-    public record ResetPasswordRequest(
-            @NotBlank @Size(max = 256) String token,
-            @NotBlank @Size(min = 12, max = 72) String newPassword) {}
 
     @PostMapping("/login")
     SessionResponse login(@Valid @RequestBody LoginUser.Request request, HttpServletRequest httpRequest,
