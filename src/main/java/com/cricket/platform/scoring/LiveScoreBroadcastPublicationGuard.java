@@ -55,6 +55,20 @@ public class LiveScoreBroadcastPublicationGuard {
                 """, event.inningsId());
 
         GetLiveScore.Score score = getLiveScore.execute(event.inningsId());
+
+        // The score projection can advance after this callback was queued but
+        // before it acquires the innings lock. Never combine that newer score
+        // with this older callback's eventId/eventType/sequenceNo: the callback
+        // for the newer committed version will publish its own matching metadata.
+        if (score.eventVersion() > event.stateVersion()) {
+            return false;
+        }
+        if (score.eventVersion() < event.stateVersion()) {
+            throw new IllegalStateException(
+                    "Committed broadcast version is ahead of the authoritative score projection"
+            );
+        }
+
         Long lastPublished = jdbc.queryForObject(
                 "SELECT published_version FROM broadcast_publication_cursors WHERE innings_id = ?",
                 Long.class,
