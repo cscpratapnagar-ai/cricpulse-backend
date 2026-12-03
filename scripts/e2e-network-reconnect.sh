@@ -62,9 +62,50 @@ done
 curl -fsS "$state_url" > "$tmp/after.json"
 jq -e --arg match "$MATCH_ID" '.match.id == $match and (.innings | type == "array")' "$tmp/after.json" >/dev/null
 
-echo "[5/5] Reconnect a public STOMP viewer and verify authoritative snapshot recovery"
-innings_id="$(jq -r '.innings[0].id // empty' "$tmp/after.json")"
-[[ -n "$innings_id" && "$innings_id" != null ]] || { echo "No innings available for reconnect certification" >&2; exit 1; }
+echo "[5/5] Create an isolated innings, reconnect a public STOMP viewer and verify snapshot recovery"
+: "${EMAIL:?EMAIL is required}"
+: "${PASSWORD:?PASSWORD is required}"
+: "${TEAM_A_ID:?TEAM_A_ID is required}"
+: "${TEAM_B_ID:?TEAM_B_ID is required}"
+: "${STRIKER_ID:?STRIKER_ID is required}"
+: "${NON_STRIKER_ID:?NON_STRIKER_ID is required}"
+: "${BOWLER_ID:?BOWLER_ID is required}"
+
+cookie_jar="$tmp/reconnect.cookies"
+curl -fsS -c "$cookie_jar" "$API_BASE_URL/auth/csrf" >/dev/null
+csrf="$(awk '$6 == "XSRF-TOKEN" { value=$7 } END { print value }' "$cookie_jar")"
+[[ -n "$csrf" ]] || { echo "CSRF cookie missing for reconnect fixture owner" >&2; exit 1; }
+curl -fsS -b "$cookie_jar" -c "$cookie_jar" -X POST "$API_BASE_URL/auth/login" \
+  -H 'Content-Type: application/json' -H "X-XSRF-TOKEN: $csrf" \
+  --data "$(jq -nc --arg email "$EMAIL" --arg password "$PASSWORD" '{email:$email,password:$password}')" >/dev/null
+access_token="$(awk '$6 == "CRICPULSE_ACCESS" { value=$7 } END { print value }' "$cookie_jar")"
+[[ -n "$access_token" ]] || { echo "Access cookie missing for reconnect fixture owner" >&2; exit 1; }
+
+api_request() {
+  local method="$1" path="$2" body="${3:-}" status
+  local -a args=(-sS -o "$tmp/reconnect-response.json" -w '%{http_code}' -X "$method" "$API_BASE_URL$path" \
+    -H "Authorization: Bearer $access_token" -H 'Content-Type: application/json')
+  [[ -z "$body" ]] || args+=(--data "$body")
+  status="$(curl "${args[@]}")"
+  if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
+    echo "Reconnect fixture $method $path returned HTTP $status" >&2
+    cat "$tmp/reconnect-response.json" >&2
+    exit 1
+  fi
+  cat "$tmp/reconnect-response.json"
+}
+match="$(api_request POST /matches "$(jq -nc --arg a "$TEAM_A_ID" --arg b "$TEAM_B_ID" --arg name "CricPulse network reconnect $(date -u +%s)" '{name:$name,teamAId:$a,teamBId:$b,format:"CUSTOM",totalOvers:4}')")"
+reconnect_match_id="$(jq -r '.id // empty' <<<"$match")"
+[[ -n "$reconnect_match_id" && "$reconnect_match_id" != null ]]
+for player in "$STRIKER_ID" "$NON_STRIKER_ID"; do
+  api_request POST "/matches/$reconnect_match_id/playing-xi" "$(jq -nc --arg team "$TEAM_A_ID" --arg player "$player" '{teamId:$team,playerId:$player,captain:false,viceCaptain:false,wicketKeeper:false}')" >/dev/null
+done
+api_request POST "/matches/$reconnect_match_id/playing-xi" "$(jq -nc --arg team "$TEAM_B_ID" --arg player "$BOWLER_ID" '{teamId:$team,playerId:$player,captain:false,viceCaptain:false,wicketKeeper:false}')" >/dev/null
+api_request POST "/matches/$reconnect_match_id/toss" "$(jq -nc --arg match "$reconnect_match_id" --arg team "$TEAM_A_ID" '{matchId:$match,winnerTeamId:$team,decision:"BAT"}')" >/dev/null
+innings="$(api_request POST /scoring/innings "$(jq -nc --arg match "$reconnect_match_id" --arg team "$TEAM_A_ID" --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{matchId:$match,inningsNumber:1,battingTeamId:$team,strikerId:$striker,nonStrikerId:$non,currentBowlerId:$bowler}')")"
+innings_id="$(jq -r '.id // .inningsId // empty' <<<"$innings")"
+[[ -n "$innings_id" && "$innings_id" != null ]]
+api_request POST "/scoring/innings/$innings_id/opening" "$(jq -nc --arg striker "$STRIKER_ID" --arg non "$NON_STRIKER_ID" --arg bowler "$BOWLER_ID" '{strikerId:$striker,nonStrikerId:$non,bowlerId:$bowler}')" >/dev/null
 export WS_URL="${API_BASE_URL%/api}/ws"
 export WS_URL="${WS_URL/http:\/\//ws:\/\/}"
 export WS_URL="${WS_URL/https:\/\//wss:\/\/}"
