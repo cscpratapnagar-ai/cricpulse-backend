@@ -53,7 +53,7 @@ class MatchTeamSquadControllerTest {
         assertEquals("PLAYER", result.get(0).role());
         assertEquals(null, result.get(0).email());
         assertEquals(null, result.get(0).phone());
-        verify(jdbc).queryForObject(contains("team_a_id = ? OR m.team_b_id = ?"),
+        verify(jdbc).queryForObject(contains("team_a_id = ? OR team_b_id = ?"),
                 eq(Integer.class), eq(matchId), eq(teamId), eq(teamId));
         verify(jdbc).queryForObject(contains("t.owner_id"), eq(Integer.class),
                 eq(matchId), eq("organizer@example.com"), eq("organizer@example.com"),
