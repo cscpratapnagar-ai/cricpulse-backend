@@ -108,17 +108,19 @@ public class ScoringController {
             }
         }
 
+        GetLiveScore.Score committedScore = getLiveScore.execute(inningsId);
         if (event != null) {
             liveScoreBroadcastPublisher.publishAfterCommit(new LiveScoreCommittedEvent(
                     event.inningsId(),
                     event.eventId(),
                     event.sequenceNo(),
                     event.eventVersion(),
+                    committedScore.eventVersion(),
                     eventType
             ));
         }
 
-        return ResponseEntity.ok(getLiveScore.execute(inningsId));
+        return ResponseEntity.ok(committedScore);
     }
 
     @PostMapping("/innings/{inningsId}/undo")
@@ -143,6 +145,7 @@ public class ScoringController {
                     UUID.randomUUID(),
                     sequenceNo,
                     0,
+                    result.score().eventVersion(),
                     "DELIVERY_UNDONE"
             ));
         }
