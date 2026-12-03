@@ -84,6 +84,7 @@ echo "[4/7] Subscribe anonymous public STOMP viewer before the wicket delivery"
 export WS_URL="${BASE_URL%/api}/ws"
 export WS_URL="${WS_URL/http:\/\//ws:\/\/}"
 export WS_URL="${WS_URL/https:\/\//wss:\/\/}"
+export WS_URL_SECONDARY="${WS_URL/8080/8081}"
 export INNINGS_ID="$innings_id"
 export BASE_URL
 export NEW_BATTER_ID="$NEW_BATTER_ID"
