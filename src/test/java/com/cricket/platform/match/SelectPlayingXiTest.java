@@ -6,9 +6,8 @@ import org.springframework.security.core.Authentication;
 
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -29,7 +28,7 @@ class SelectPlayingXiTest {
         UUID teamId = UUID.randomUUID();
         UUID playerId = UUID.randomUUID();
         Authentication auth = authenticated("owner@example.com");
-        stubSuccessfulSelection(matchId, 10, 0);
+        stubSuccessfulSelection(matchId, teamId, playerId, 10, 0);
 
         selector.execute(matchId,
                 new SelectPlayingXi.Request(teamId, playerId, true, false, false), auth);
@@ -46,17 +45,17 @@ class SelectPlayingXiTest {
         UUID teamId = UUID.randomUUID();
         UUID playerId = UUID.randomUUID();
         Authentication auth = authenticated("owner@example.com");
-        stubSuccessfulSelection(matchId, 11, 0);
+        stubSuccessfulSelection(matchId, teamId, playerId, 11, 0);
 
         SelectPlayingXi.PlayingXiException error = assertThrows(
                 SelectPlayingXi.PlayingXiException.class,
                 () -> selector.execute(matchId,
                         new SelectPlayingXi.Request(teamId, playerId, false, false, false), auth));
 
-        org.junit.jupiter.api.Assertions.assertEquals("PLAYING_XI_FULL", error.getCode());
+        assertEquals("PLAYING_XI_FULL", error.getCode());
         verify(jdbc).queryForObject(contains("FOR UPDATE"), eq(UUID.class), eq(matchId));
-        verify(jdbc, never()).update(contains("INSERT INTO match_players"), any(Object[].class));
-        verify(jdbc, never()).update(contains("SET is_captain = FALSE"), any(Object[].class));
+        verify(jdbc, never()).update(contains("INSERT INTO match_players"), org.mockito.ArgumentMatchers.<Object[]>any());
+        verify(jdbc, never()).update(contains("SET is_captain = FALSE"), org.mockito.ArgumentMatchers.<Object[]>any());
     }
 
     private Authentication authenticated(String principal) {
@@ -66,15 +65,15 @@ class SelectPlayingXiTest {
         return auth;
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private void stubSuccessfulSelection(UUID matchId, int currentXi, int alreadySelected) {
-        org.mockito.Mockito.doAnswer(invocation -> {
-            String sql = invocation.getArgument(0);
-            if (sql.contains("FOR UPDATE")) return matchId;
-            if (sql.contains("SELECT status")) return "SCHEDULED";
-            if (sql.contains("is_playing_xi = TRUE") && sql.contains("player_id = ?")) return alreadySelected;
-            if (sql.contains("is_playing_xi = TRUE")) return currentXi;
-            return 1;
-        }).when(jdbc).queryForObject(anyString(), (Class) any(Class.class), (Object[]) any());
+    private void stubSuccessfulSelection(UUID matchId, UUID teamId, UUID playerId,
+                                         int currentXi, int alreadySelected) {
+        doReturn(1).when(jdbc).queryForObject(contains("SELECT COUNT(*) FROM matches WHERE id = ?"), eq(Integer.class), eq(matchId));
+        doReturn(matchId).when(jdbc).queryForObject(contains("FOR UPDATE"), eq(UUID.class), eq(matchId));
+        doReturn(1).when(jdbc).queryForObject(contains("team_a_id = ? OR team_b_id = ?"), eq(Integer.class), eq(matchId), eq(teamId), eq(teamId));
+        doReturn(1).when(jdbc).queryForObject(contains("FROM teams t JOIN users u"), eq(Integer.class), eq(teamId), eq("owner@example.com"), eq("owner@example.com"));
+        doReturn(1).when(jdbc).queryForObject(contains("FROM team_members WHERE team_id = ? AND player_id = ?"), eq(Integer.class), eq(teamId), eq(playerId));
+        doReturn("SCHEDULED").when(jdbc).queryForObject(contains("SELECT status FROM matches"), eq(String.class), eq(matchId));
+        doReturn(currentXi).when(jdbc).queryForObject(contains("is_playing_xi = TRUE"), eq(Integer.class), eq(matchId), eq(teamId));
+        doReturn(alreadySelected).when(jdbc).queryForObject(contains("player_id = ? AND is_playing_xi = TRUE"), eq(Integer.class), eq(matchId), eq(teamId), eq(playerId));
     }
 }
