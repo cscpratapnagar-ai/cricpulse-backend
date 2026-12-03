@@ -156,25 +156,25 @@ public class TournamentRegistrationController {
      */
     private void createTeamRoster(UUID teamId, UUID registrationId) {
         List<RosterPlayer> roster = jdbc.query("""
-                SELECT full_name, batting_style, bowling_style
+                SELECT full_name, jersey_number, batting_style, bowling_style
                 FROM tournament_team_registration_players
                 WHERE registration_id=?
                 ORDER BY jersey_number NULLS LAST, id
-                """, (rs, row) -> new RosterPlayer(rs.getString("full_name"),
+                """, (rs, row) -> new RosterPlayer(rs.getString("full_name"), (Integer) rs.getObject("jersey_number"),
                 rs.getString("batting_style"), rs.getString("bowling_style")), registrationId);
         for (RosterPlayer player : roster) {
             UUID userId = UUID.randomUUID();
             UUID playerId = UUID.randomUUID();
             jdbc.update("INSERT INTO users(id, full_name, role) VALUES (?, ?, 'PLAYER')",
                     userId, player.fullName());
-            jdbc.update("INSERT INTO players(id, user_id, batting_style, bowling_style) VALUES (?, ?, ?, ?)",
-                    playerId, userId, player.battingStyle(), player.bowlingStyle());
+            jdbc.update("INSERT INTO players(id, user_id, jersey_number, batting_style, bowling_style) VALUES (?, ?, ?, ?, ?)",
+                    playerId, userId, player.jerseyNumber(), player.battingStyle(), player.bowlingStyle());
             jdbc.update("INSERT INTO team_members(team_id, player_id, role) VALUES (?, ?, 'PLAYER')",
                     teamId, playerId);
         }
     }
 
-    private record RosterPlayer(String fullName, String battingStyle, String bowlingStyle) {}
+    private record RosterPlayer(String fullName, Integer jerseyNumber, String battingStyle, String bowlingStyle) {}
 
     private int nextSeed(UUID tournamentId) {
         Integer seed = jdbc.queryForObject("SELECT COALESCE(MAX(seed),0)+1 FROM tournament_teams WHERE tournament_id=?",
