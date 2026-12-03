@@ -15,7 +15,7 @@ class LiveScoreBroadcastPublisherTest {
         LiveScoreBroadcastPublicationGuard guard = org.mockito.Mockito.mock(LiveScoreBroadcastPublicationGuard.class);
         LiveScoreBroadcastPublisher publisher = new LiveScoreBroadcastPublisher(events, guard);
         LiveScoreCommittedEvent event = new LiveScoreCommittedEvent(
-                UUID.randomUUID(), UUID.randomUUID(), 9L, 9, "DELIVERY_RECORDED");
+                UUID.randomUUID(), UUID.randomUUID(), 9L, 9, 9L, "DELIVERY_RECORDED");
 
         publisher.publishAfterCommit(event);
         publisher.onCommitted(event);

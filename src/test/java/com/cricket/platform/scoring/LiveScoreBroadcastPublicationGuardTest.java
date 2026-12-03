@@ -36,7 +36,7 @@ class LiveScoreBroadcastPublicationGuardTest {
         when(liveScore.execute(inningsId)).thenReturn(score);
 
         LiveScoreBroadcastPublicationGuard guard = new LiveScoreBroadcastPublicationGuard(jdbc, messaging, liveScore);
-        assertTrue(guard.publishIfNewer(new LiveScoreCommittedEvent(inningsId, UUID.randomUUID(), 12, 12, "DELIVERY_RECORDED")));
+        assertTrue(guard.publishIfNewer(new LiveScoreCommittedEvent(inningsId, UUID.randomUUID(), 12, 12, 12L, "DELIVERY_RECORDED")));
 
         verify(messaging).convertAndSend(eq("/topic/innings/" + inningsId), any(Object.class));
         verify(messaging).convertAndSend(eq("/topic/public/innings/" + inningsId), any(Object.class));
@@ -62,11 +62,65 @@ class LiveScoreBroadcastPublicationGuardTest {
         when(liveScore.execute(inningsId)).thenReturn(score);
 
         LiveScoreBroadcastPublicationGuard guard = new LiveScoreBroadcastPublicationGuard(jdbc, messaging, liveScore);
-        assertFalse(guard.publishIfNewer(new LiveScoreCommittedEvent(inningsId, UUID.randomUUID(), 17, 17, "DELIVERY_RECORDED")));
+        assertFalse(guard.publishIfNewer(new LiveScoreCommittedEvent(inningsId, UUID.randomUUID(), 17, 17, 18L, "DELIVERY_RECORDED")));
 
         verify(messaging, never()).convertAndSend(any(String.class), any(Object.class));
         verify(jdbc, never()).update(org.mockito.ArgumentMatchers.contains("UPDATE broadcast_publication_cursors"),
                 any(Object[].class));
+    }
+
+    @Test
+    void skipsDelayedCallbackBeforePublishingNewerScoreWithOlderEventMetadata() {
+        JdbcTemplate jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+        SimpMessagingTemplate messaging = org.mockito.Mockito.mock(SimpMessagingTemplate.class);
+        GetLiveScore liveScore = org.mockito.Mockito.mock(GetLiveScore.class);
+        UUID inningsId = UUID.randomUUID();
+        GetLiveScore.Score score = new GetLiveScore.Score(
+                inningsId, UUID.randomUUID(), 1, 26, 1, 19, 20, "LIVE", 0,
+                3, 1, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                List.of(), List.of(), List.of(), List.of(), null, List.of()
+        ).withEventVersion(18L);
+        when(jdbc.queryForObject(eq("SELECT id FROM innings WHERE id = ? FOR UPDATE"), eq(UUID.class), eq(inningsId)))
+                .thenReturn(inningsId);
+        when(liveScore.execute(inningsId)).thenReturn(score);
+
+        LiveScoreBroadcastPublicationGuard guard = new LiveScoreBroadcastPublicationGuard(jdbc, messaging, liveScore);
+        LiveScoreCommittedEvent delayedCallback = new LiveScoreCommittedEvent(
+                inningsId, UUID.randomUUID(), 17L, 17, 17L, "DELIVERY_RECORDED"
+        );
+
+        assertFalse(guard.publishIfNewer(delayedCallback));
+
+        verify(messaging, never()).convertAndSend(any(String.class), any(Object.class));
+        verify(jdbc, never()).update(org.mockito.ArgumentMatchers.contains("UPDATE broadcast_publication_cursors"),
+                any(Object[].class));
+    }
+
+    @Test
+    void rejectsCallbackWhenAuthoritativeProjectionHasNotReachedItsCommittedVersion() {
+        JdbcTemplate jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+        SimpMessagingTemplate messaging = org.mockito.Mockito.mock(SimpMessagingTemplate.class);
+        GetLiveScore liveScore = org.mockito.Mockito.mock(GetLiveScore.class);
+        UUID inningsId = UUID.randomUUID();
+        GetLiveScore.Score score = new GetLiveScore.Score(
+                inningsId, UUID.randomUUID(), 1, 18, 1, 12, 20, "LIVE", 0,
+                2, 0, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                List.of(), List.of(), List.of(), List.of(), null, List.of()
+        ).withEventVersion(11L);
+        when(jdbc.queryForObject(eq("SELECT id FROM innings WHERE id = ? FOR UPDATE"), eq(UUID.class), eq(inningsId)))
+                .thenReturn(inningsId);
+        when(liveScore.execute(inningsId)).thenReturn(score);
+
+        LiveScoreBroadcastPublicationGuard guard = new LiveScoreBroadcastPublicationGuard(jdbc, messaging, liveScore);
+        LiveScoreCommittedEvent callback = new LiveScoreCommittedEvent(
+                inningsId, UUID.randomUUID(), 12L, 12, 12L, "DELIVERY_RECORDED"
+        );
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class,
+                () -> guard.publishIfNewer(callback)
+        );
+        verify(messaging, never()).convertAndSend(any(String.class), any(Object.class));
     }
 
     @Test
@@ -87,7 +141,7 @@ class LiveScoreBroadcastPublicationGuardTest {
         when(liveScore.execute(inningsId)).thenReturn(score);
 
         LiveScoreBroadcastPublicationGuard guard = new LiveScoreBroadcastPublicationGuard(jdbc, messaging, liveScore, true);
-        assertTrue(guard.publishIfNewer(new LiveScoreCommittedEvent(inningsId, UUID.randomUUID(), 12, 12, "DELIVERY_RECORDED")));
+        assertTrue(guard.publishIfNewer(new LiveScoreCommittedEvent(inningsId, UUID.randomUUID(), 12, 12, 12L, "DELIVERY_RECORDED")));
 
         verify(messaging).convertAndSend(eq("/topic/innings." + inningsId), any(Object.class));
         verify(messaging).convertAndSend(eq("/topic/public.innings." + inningsId), any(Object.class));

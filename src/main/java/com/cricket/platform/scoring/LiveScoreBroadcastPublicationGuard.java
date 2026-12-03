@@ -35,11 +35,13 @@ public class LiveScoreBroadcastPublicationGuard {
     }
 
     /**
-     * Serializes publication per innings across every API replica. A delayed
-     * AFTER_COMMIT callback cannot publish a snapshot older than one already
-     * sent by another callback/replica. The cursor is committed only after both
-     * broker sends succeed; a crash in the send/commit gap may still duplicate
-     * a version, so consumers must continue to discard duplicate versions.
+     * Serializes publication per innings across every API replica. A callback
+     * is bound to the exact committed state version it represents; if a newer
+     * projection exists when a delayed callback acquires the lock, it is skipped
+     * rather than publishing newer score data with stale event metadata. The
+     * cursor is committed only after both broker sends succeed; a crash in the
+     * send/commit gap may still duplicate a version, so consumers must continue
+     * to discard duplicate versions.
      */
     @Transactional
     public boolean publishIfNewer(LiveScoreCommittedEvent event) {
@@ -55,6 +57,20 @@ public class LiveScoreBroadcastPublicationGuard {
                 """, event.inningsId());
 
         GetLiveScore.Score score = getLiveScore.execute(event.inningsId());
+
+        // The score projection can advance after this callback was queued but
+        // before it acquires the innings lock. Never combine that newer score
+        // with this older callback's eventId/eventType/sequenceNo: the callback
+        // for the newer committed version will publish its own matching metadata.
+        if (score.eventVersion() > event.stateVersion()) {
+            return false;
+        }
+        if (score.eventVersion() < event.stateVersion()) {
+            throw new IllegalStateException(
+                    "Committed broadcast version is ahead of the authoritative score projection"
+            );
+        }
+
         Long lastPublished = jdbc.queryForObject(
                 "SELECT published_version FROM broadcast_publication_cursors WHERE innings_id = ?",
                 Long.class,

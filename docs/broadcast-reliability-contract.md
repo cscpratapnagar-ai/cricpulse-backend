@@ -101,3 +101,15 @@ The backend CI dismissal matrix now attaches an anonymous public STOMP subscribe
 - Requires exactly one event per committed wicket, unique event IDs and strictly increasing event versions; missing, duplicate or out-of-order messages fail the run.
 - Disconnects after the event sequence, reconnects to the public topic, and verifies the anonymous REST snapshot has the latest event version, wicket count and batter positions.
 - The test validates server-side event/state behavior. It does not simulate packet loss during an in-flight delivery or certify browser rendering, physical mobile devices, OBS/vMix capture, or a sustained production-host soak; those remain staging/operator acceptance checks.
+
+## Task #178 — stale callback metadata ordering
+
+Every post-commit broadcast callback now carries the exact committed `innings.state_version` captured by the scoring transaction, separately from the delivery-event sequence/version.
+
+- The publisher locks the innings row and reads the authoritative score projection.
+- If the projection has advanced beyond the callback's captured state version, that callback is discarded. The newer transaction's callback is responsible for publishing its own matching event metadata.
+- If the projection is behind the callback's committed state version, publication fails closed rather than emitting a mismatched snapshot.
+- A callback is published only when the score projection and callback refer to the same state version; `eventId`, `sequenceNo`, and `eventType` therefore describe the score snapshot being sent.
+- Regression tests cover stale callback suppression, projection lag, normal publication, cursor deduplication and RabbitMQ routing.
+
+This preserves latest-state ordering without pairing a newer score with an older delivery event. It remains an at-most-once callback attempt per cursor version, not a durable exactly-once broker log; broker acceptance followed by process failure before cursor commit can still cause duplicate delivery on retry, and consumers must deduplicate by `eventVersion`.
