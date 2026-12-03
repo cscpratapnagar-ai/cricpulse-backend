@@ -29,7 +29,7 @@ class SelectPlayingXiTest {
         UUID teamId = UUID.randomUUID();
         UUID playerId = UUID.randomUUID();
         Authentication auth = authenticated("owner@example.com");
-        stubSuccessfulSelection(10, 0);
+        stubSuccessfulSelection(matchId, 10, 0);
 
         selector.execute(matchId,
                 new SelectPlayingXi.Request(teamId, playerId, true, false, false), auth);
@@ -46,7 +46,7 @@ class SelectPlayingXiTest {
         UUID teamId = UUID.randomUUID();
         UUID playerId = UUID.randomUUID();
         Authentication auth = authenticated("owner@example.com");
-        stubSuccessfulSelection(11, 0);
+        stubSuccessfulSelection(matchId, 11, 0);
 
         SelectPlayingXi.PlayingXiException error = assertThrows(
                 SelectPlayingXi.PlayingXiException.class,
@@ -67,8 +67,14 @@ class SelectPlayingXiTest {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private void stubSuccessfulSelection(int currentXi, int alreadySelected) {
-        doReturn(1, 1, 1, 1, "SCHEDULED", currentXi, alreadySelected)
-                .when(jdbc).queryForObject(anyString(), (Class) any(Class.class), any(Object[].class));
+    private void stubSuccessfulSelection(UUID matchId, int currentXi, int alreadySelected) {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            if (sql.contains("FOR UPDATE")) return matchId;
+            if (sql.contains("SELECT status")) return "SCHEDULED";
+            if (sql.contains("is_playing_xi = TRUE") && sql.contains("player_id = ?")) return alreadySelected;
+            if (sql.contains("is_playing_xi = TRUE")) return currentXi;
+            return 1;
+        }).when(jdbc).queryForObject(anyString(), (Class) any(Class.class), any(Object[].class));
     }
 }
