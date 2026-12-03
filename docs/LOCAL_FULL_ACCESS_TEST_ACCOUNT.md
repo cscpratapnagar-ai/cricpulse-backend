@@ -36,3 +36,12 @@ The seed does not create payment orders or claim that money was paid. It exists 
 After startup, sign in through the normal UI using the configured email/password. Check `GET /api/payments/entitlements` and open the tournament and team features. This endpoint lists the account's active entitlements; feature access remains subject to each feature's normal role and scope checks.
 
 Never enable `SPRING_PROFILES_ACTIVE=local` on a shared, staging, or production deployment.
+
+
+## Change the local test account password
+
+When the backend is running with `SPRING_PROFILES_ACTIVE=local`, select **Forgot password?** on the login page. The recovery form opens in a new tab and lets you set a new password with confirmation. No email or OTP is sent.
+
+The endpoint updates only the configured `app.local-test-admin.email` account, enforces a 12–72 character password, stores the configured PasswordEncoder hash, and revokes that account's active sessions. The controller is registered only under the `local` Spring profile; it is not available in test, staging, or production.
+
+If the local test account has not been seeded yet, start the backend once with `LOCAL_TEST_ADMIN_PASSWORD` set as shown above. After changing the password in the UI, use the new password at the next sign-in.
