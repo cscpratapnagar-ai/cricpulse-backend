@@ -87,6 +87,63 @@ class SelectPlayingXiTest {
         order.verify(jdbc).update("DELETE FROM match_players WHERE match_id = ? AND team_id = ? AND player_id = ?", matchId, teamId, playerId);
     }
 
+    @Test
+    void rejectsSelectionWhenMatchIsLiveWithoutChangingPlayingXi() {
+        assertSelectionRejectedForMatchStatus("LIVE");
+    }
+
+    @Test
+    void rejectsSelectionWhenMatchIsCompletedWithoutChangingPlayingXi() {
+        assertSelectionRejectedForMatchStatus("COMPLETED");
+    }
+
+    @Test
+    void rejectsRemovalWhenMatchIsLiveWithoutDeletingPlayer() {
+        assertRemovalRejectedForMatchStatus("LIVE");
+    }
+
+    @Test
+    void rejectsRemovalWhenMatchIsCompletedWithoutDeletingPlayer() {
+        assertRemovalRejectedForMatchStatus("COMPLETED");
+    }
+
+    private void assertSelectionRejectedForMatchStatus(String status) {
+        UUID matchId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        Authentication auth = authenticated("owner@example.com");
+        stubSuccessfulSelection(matchId, teamId, playerId, 10, 0);
+        doReturn(status).when(jdbc).queryForObject(contains("SELECT status FROM matches"), eq(String.class), eq(matchId));
+
+        SelectPlayingXi.PlayingXiException error = assertThrows(
+                SelectPlayingXi.PlayingXiException.class,
+                () -> selector.execute(matchId,
+                        new SelectPlayingXi.Request(teamId, playerId, true, false, false), auth));
+
+        assertEquals("PLAYING_XI_LOCKED", error.getCode());
+        verify(jdbc, never()).update(contains("INSERT INTO match_players"), org.mockito.ArgumentMatchers.<Object[]>any());
+        verify(jdbc, never()).update(contains("SET is_captain = FALSE"), org.mockito.ArgumentMatchers.<Object[]>any());
+    }
+
+    private void assertRemovalRejectedForMatchStatus(String status) {
+        UUID matchId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        Authentication auth = authenticated("owner@example.com");
+        doReturn(1).when(jdbc).queryForObject(contains("SELECT COUNT(*) FROM matches WHERE id = ?"), eq(Integer.class), eq(matchId));
+        doReturn(matchId).when(jdbc).queryForObject(contains("FOR UPDATE"), eq(UUID.class), eq(matchId));
+        doReturn(1).when(jdbc).queryForObject(contains("team_a_id = ? OR team_b_id = ?"), eq(Integer.class), eq(matchId), eq(teamId), eq(teamId));
+        doReturn(1).when(jdbc).queryForObject(contains("FROM teams t JOIN users u"), eq(Integer.class), eq(teamId), eq("owner@example.com"), eq("owner@example.com"));
+        doReturn(status).when(jdbc).queryForObject(contains("SELECT status FROM matches"), eq(String.class), eq(matchId));
+
+        SelectPlayingXi.PlayingXiException error = assertThrows(
+                SelectPlayingXi.PlayingXiException.class,
+                () -> selector.remove(matchId, teamId, playerId, auth));
+
+        assertEquals("PLAYING_XI_LOCKED", error.getCode());
+        verify(jdbc, never()).update(contains("DELETE FROM match_players"), org.mockito.ArgumentMatchers.<Object[]>any());
+    }
+
     private Authentication authenticated(String principal) {
         Authentication auth = mock(Authentication.class);
         when(auth.isAuthenticated()).thenReturn(true);
