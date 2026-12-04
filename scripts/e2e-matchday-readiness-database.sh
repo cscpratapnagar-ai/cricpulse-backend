@@ -43,6 +43,17 @@ OWNER_AUTH=(-H "Authorization: Bearer $OWNER_TOKEN")
 MANAGER_AUTH=(-H "Authorization: Bearer $MANAGER_TOKEN")
 API="$BASE_URL/tournaments/$TOURNAMENT_ID/matchday-readiness"
 
+# Prove the same owner token can read the tournament through the established controller
+# before testing the readiness-specific route. This separates authorization/fixture
+# problems from a missing or misregistered readiness handler.
+TOURNAMENT_STATUS="$(curl -sS -o "$TMP_DIR/tournament.json" -w '%{http_code}' \
+  "$BASE_URL/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $OWNER_TOKEN" -H 'Accept: application/json')"
+[[ "$TOURNAMENT_STATUS" == 200 ]] || {
+  echo "Owner could not read seeded tournament before readiness check (HTTP $TOURNAMENT_STATUS)" >&2
+  cat "$TMP_DIR/tournament.json" >&2
+  fail "tournament fixture/authentication precondition failed"
+}
+
 request_status() {
   local expected="$1" token="$2" output="$TMP_DIR/response.json" status
   status="$(curl -sS -o "$output" -w '%{http_code}' "$API" -H "Authorization: Bearer $token" -H 'Accept: application/json')"
