@@ -44,6 +44,7 @@ jobs:
       - name: Validate E2E script syntax
         run: |
           bash -n scripts/seed-qualification-test-data.sh
+          bash -n scripts/e2e-tournament-registration-squad-playing-xi.sh
           bash -n scripts/e2e-double-round-robin-regression.sh
           bash -n scripts/e2e-scoring-idempotency-retry.sh
           bash -n scripts/e2e-real-scoring-match.sh
@@ -515,6 +516,19 @@ jobs:
           EMAIL: ${{ env.E2E_EMAIL }}
           PASSWORD: ${{ env.E2E_PASSWORD }}
         run: bash scripts/ci-tournament-setup.sh
+
+      - name: Certify public tournament registration through Playing XI
+        env:
+          BASE_URL: http://localhost:8080/api
+          EMAIL: ${{ env.E2E_EMAIL }}
+          PASSWORD: ${{ env.E2E_PASSWORD }}
+          EXISTING_TEAM_ID: ${{ env.E2E_TEAM_A_ID }}
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: ${{ env.DATABASE_USERNAME }}
+          PGPASSWORD: ${{ env.DATABASE_PASSWORD }}
+          PGDATABASE: cricket
+        run: bash scripts/e2e-tournament-registration-squad-playing-xi.sh
 
       - name: Run tournament delegated-manager access E2E
         env:
