@@ -92,7 +92,7 @@ assert_json "$CORRECTION1" --arg match "$MATCH_ID" --arg winner "$TEAM_A_ID" \
   "first correction response/version is incorrect"
 HISTORY="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result/history")"
 assert_json "$HISTORY" --arg text "$WIN_TEXT" \
-  'length == 1 and .[0].previousVersion == 0 and .[0].newVersion == 1 and (.[0].previousResult | fromjson | .resultText) != $text and (.[0].correctedResult | fromjson | .resultText) == $text and .[0].reason == "Official scorecard review confirmed the winner" and (. [0].actor | length) > 0' \
+  'length == 1 and .[0].previousVersion == 0 and .[0].newVersion == 1 and (.[0].previousResult | fromjson | .resultText) != $text and (.[0].correctedResult | fromjson | .resultText) == $text and .[0].reason == "Official scorecard review confirmed the winner" and  (.[0].actor | length) > 0' \
   "first before/after snapshot, actor, reason or version transition was not persisted"
 
 echo "[5/7] Apply second correction, verify ordered history and reject stale version"
@@ -104,7 +104,7 @@ STALE_BODY="$(jq -nc --arg winner "$TEAM_B_ID" '{expectedVersion:1,resultType:"W
 expect_status 409 "$OWNER_TOKEN" PATCH "/matches/$MATCH_ID/result" "$STALE_BODY" >/dev/null
 HISTORY="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result/history")"
 assert_json "$HISTORY" --arg win "$WIN_TEXT" \
-  'length == 2 and .[0].previousVersion == 1 and .[0].newVersion == 2 and (.[0].previousResult | fromjson | .resultText) == $win and (.[0].correctedResult | fromjson | .resultType) == 'TIE' and .[1].previousVersion == 0 and .[1].newVersion == 1' \
+  'length == 2 and .[0].previousVersion == 1 and .[0].newVersion == 2 and (.[0].previousResult | fromjson | .resultText) == $win and (.[0].correctedResult | fromjson | .resultType) == "TIE" and .[1].previousVersion == 0 and .[1].newVersion == 1' \
   "history ordering or preserved first correction is incorrect"
 FINAL_RESULT="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result")"
 assert_json "$FINAL_RESULT" '.resultType == "TIE" and .resultText == "Match tied after official review" and .winningTeamId == null' \
