@@ -190,12 +190,12 @@ assert_playing_xi_locked_for_status() {
   psql -X -v ON_ERROR_STOP=1 -c "UPDATE matches SET status='$match_status' WHERE id='$MATCH_ID'" >/dev/null
 
   local add_status remove_status
-  add_status="$(curl -sS -o "$TMP_DIR/locked-add-$match_status.json" -w '%{http_code}' \\
-    -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" "${AUTH[@]}" -H 'Content-Type: application/json' \\
+  add_status="$(curl -sS -o "$TMP_DIR/locked-add-$match_status.json" -w '%{http_code}' \
+    -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" "${AUTH[@]}" -H 'Content-Type: application/json' \
     --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$PLAYER_THREE_ID" '{teamId:$team,playerId:$player,captain:true,viceCaptain:false,wicketKeeper:false}')")"
   [[ ! "$add_status" =~ ^2 ]] || fail "Playing XI selection must be rejected when match status is $match_status"
 
-  remove_status="$(curl -sS -o "$TMP_DIR/locked-remove-$match_status.json" -w '%{http_code}' \\
+  remove_status="$(curl -sS -o "$TMP_DIR/locked-remove-$match_status.json" -w '%{http_code}' \
     -X DELETE "$BASE_URL/matches/$MATCH_ID/playing-xi/$TEAM_ID/$PLAYER_ONE_ID" "${AUTH[@]}")"
   [[ ! "$remove_status" =~ ^2 ]] || fail "Playing XI removal must be rejected when match status is $match_status"
 
@@ -205,7 +205,7 @@ assert_playing_xi_locked_for_status() {
   vice_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_vice_captain=TRUE")"
   keeper_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_wicket_keeper=TRUE")"
   player_one_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND player_id='$PLAYER_ONE_ID' AND is_playing_xi=TRUE")"
-  [[ "$xi_count" == "11" && "$captain_count" == "1" && "$vice_count" == "1" && "$keeper_count" == "1" && "$player_one_count" == "1" ]] || \\
+  [[ "$xi_count" == "11" && "$captain_count" == "1" && "$vice_count" == "1" && "$keeper_count" == "1" && "$player_one_count" == "1" ]] || \
     fail "Playing XI or designated roles changed after match entered $match_status"
   echo "PASS: Playing XI is immutable while match status is $match_status"
 }
