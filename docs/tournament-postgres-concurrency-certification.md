@@ -34,15 +34,15 @@ Use a disposable DRAFT tournament with at least two registered teams. Open the o
 
 | UI location | Action | Expected result |
 | --- | --- | --- |
-| Tournament workspace: `/tournaments/{tournamentId}` | Open a DRAFT tournament | Overview and current status load |
-| Tournament workspace → Teams | Confirm at least two teams are registered | Teams list matches the backend response |
-| Tournament workspace → Fixtures | Trigger Generate Fixtures from two sessions close together | Exactly one fixture per unordered pair is created |
-| Tournament workspace → Fixtures | Refresh both sessions | Fixture count remains `N × (N - 1) / 2`; no duplicate pair appears |
-| Tournament workspace → Status / Activate | Attempt activation before prerequisites, then after adding teams and fixtures | First attempt rejected; valid DRAFT → ACTIVE succeeds |
-| Tournament workspace → Fixture row → Schedule | Submit a past time and a time already used by another fixture | Past time rejected; conflict rejected; saved schedule remains unchanged |
-| Tournament workspace → Points Table | View after match results are completed or corrected | Played, wins, losses, points and NRR reflect current completed league fixtures |
+| `/tournaments/{id}` — TournamentDetailComponent | Open a DRAFT tournament; inspect Teams and Fixtures tabs | Overview, teams, fixture list, Activate and Generate fixtures actions load |
+| `/tournaments/{id}` → Teams tab | Confirm at least two teams; add a team in DRAFT | Team list refreshes; duplicate registration is rejected |
+| `/tournaments/{id}` → Fixtures tab / Generate fixtures | Trigger Generate Fixtures from two browser sessions close together | Exactly one fixture per unordered pair is persisted |
+| `/tournaments/{id}/schedule` — TournamentScheduleComponent | Refresh after generation; test past time and exact-time conflict | Fixture count remains `N × (N - 1) / 2`; past/conflicting schedule is rejected |
+| `/tournaments/{id}` → Activate tournament | Attempt activation before prerequisites, then after teams and fixtures exist | First attempt rejected; valid DRAFT → ACTIVE succeeds |
+| `/tournaments/{id}/qualification` — TournamentQualificationComponent | Review qualification standings after completed/corrected results | Played, wins, losses, points and NRR reflect completed league fixtures |
+| `/tournaments/{id}/matchday` — TournamentMatchdayReadinessComponent | Verify the tournament's fixtures and match readiness after activation | Readiness list reflects current fixtures and lifecycle state |
 
-The route above is the organizer workspace entry point; Teams, Fixtures, Status, Schedule and Points Table are workspace sections/actions, not assumed standalone Angular routes. API endpoints exercised by CI are:
+These are the actual Angular routes registered in `cricpulse-ui/src/app/app.routes.ts`. Teams and Fixtures are tabs/actions inside the tournament detail component; schedule, qualification and matchday readiness have their own routes. API endpoints exercised by CI are:
 
 - `GET /api/tournaments/{id}`
 - `GET /api/tournaments/{id}/teams`
