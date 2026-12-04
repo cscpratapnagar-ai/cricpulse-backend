@@ -151,10 +151,10 @@ assert_single_role() {
     local player_id
     if [[ "$attempt" == "A" ]]; then player_id="$PLAYER_ONE_ID"; else player_id="$PLAYER_TWO_ID"; fi
     (
-      curl -sS -o "$TMP_DIR/role-$role-$attempt.json" -w '%{http_code}' \\
-        -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" "${AUTH[@]}" -H 'Content-Type: application/json' \\
-        --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$player_id" --argjson captain "$captain" --argjson vice "$vice" --argjson keeper "$keeper" \\
-          '{teamId:$team,playerId:$player,captain:$captain,viceCaptain:$vice,wicketKeeper:$keeper}')" \\
+      curl -sS -o "$TMP_DIR/role-$role-$attempt.json" -w '%{http_code}' \
+        -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" "${AUTH[@]}" -H 'Content-Type: application/json' \
+        --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$player_id" --argjson captain "$captain" --argjson vice "$vice" --argjson keeper "$keeper" \
+          '{teamId:$team,playerId:$player,captain:$captain,viceCaptain:$vice,wicketKeeper:$keeper}')" \
         > "$TMP_DIR/role-$role-$attempt.status"
     ) &
   done
@@ -176,7 +176,7 @@ assert_single_role wicketKeeper is_wicket_keeper
 api -X DELETE "$BASE_URL/matches/$MATCH_ID/playing-xi/$TEAM_ID/$PLAYER_ONE_ID" >/dev/null
 XI_AFTER_REMOVE="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
 [[ "$(jq --arg team "$TEAM_ID" '[.[] | select(.teamId==$team)] | length' <<<"$XI_AFTER_REMOVE")" == "10" ]] || fail "removing one player must reduce the Playing XI to 10"
-api -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" \\
+api -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" \
   --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$PLAYER_ONE_ID" '{teamId:$team,playerId:$player,captain:false,viceCaptain:false,wicketKeeper:false}')" >/dev/null
 XI_AFTER_RESELECT="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
 [[ "$(jq --arg team "$TEAM_ID" '[.[] | select(.teamId==$team)] | length' <<<"$XI_AFTER_RESELECT")" == "11" ]] || fail "reselecting a removed player must restore the Playing XI to 11"
