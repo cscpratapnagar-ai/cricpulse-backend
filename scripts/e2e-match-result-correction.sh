@@ -55,8 +55,11 @@ expect_status() {
 }
 
 assert_json() {
-  local file="$1" expression="$2" message="$3"
-  jq -e "$expression" "$file" >/dev/null || { echo "FAIL: $message" >&2; cat "$file" >&2; exit 1; }
+  local file="$1"
+  shift
+  local message="${!#}"
+  set -- "${@:1:$#-1}"
+  jq -e "$@" "$file" >/dev/null || { echo "FAIL: $message" >&2; cat "$file" >&2; exit 1; }
 }
 
 echo "[1/7] Authenticate match owner and a non-manager team player"
@@ -101,7 +104,7 @@ STALE_BODY="$(jq -nc --arg winner "$TEAM_B_ID" '{expectedVersion:1,resultType:"W
 expect_status 409 "$OWNER_TOKEN" PATCH "/matches/$MATCH_ID/result" "$STALE_BODY" >/dev/null
 HISTORY="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result/history")"
 assert_json "$HISTORY" --arg win "$WIN_TEXT" \
-  'length == 2 and .[0].previousVersion == 1 and .[0].newVersion == 2 and (.[0].previousResult | fromjson | .resultText) == $win and .[0].correctedResult == (.[0].correctedResult) and .[1].previousVersion == 0 and .[1].newVersion == 1' \
+  'length == 2 and .[0].previousVersion == 1 and .[0].newVersion == 2 and (.[0].previousResult | fromjson | .resultText) == $win and (.[0].correctedResult | fromjson | .resultType) == 'TIE' and .[1].previousVersion == 0 and .[1].newVersion == 1' \
   "history ordering or preserved first correction is incorrect"
 FINAL_RESULT="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result")"
 assert_json "$FINAL_RESULT" '.resultType == "TIE" and .resultText == "Match tied after official review" and .winningTeamId == null' \
