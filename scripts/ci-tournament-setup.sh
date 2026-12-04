@@ -37,14 +37,22 @@ TOURNAMENT="$(curl -fsS -X POST "$BASE_URL/tournaments" "${AUTH[@]}" -H 'Content
 TOURNAMENT_ID="$(jq -r '.id' <<<"$TOURNAMENT")"
 [[ -n "$TOURNAMENT_ID" && "$TOURNAMENT_ID" != null ]] || { echo "ERROR: tournament creation failed" >&2; exit 1; }
 
+# Keep Match-Day Readiness and fixture-hardening scenarios isolated: the
+# readiness E2E intentionally generates fixtures before the hardening E2E runs.
+FIXTURE_TOURNAMENT="$(curl -fsS -X POST "$BASE_URL/tournaments" "${AUTH[@]}" -H 'Content-Type: application/json' \
+  --data "$(jq -nc --arg n "CricPulse CI Fixture Hardening ${RUN_KEY}" '{name:$n,format:"T20",overs:20,location:"CI",startDate:null}')")"
+FIXTURE_TOURNAMENT_ID="$(jq -r '.id' <<<"$FIXTURE_TOURNAMENT")"
+[[ -n "$FIXTURE_TOURNAMENT_ID" && "$FIXTURE_TOURNAMENT_ID" != null ]] || { echo "ERROR: fixture-hardening tournament creation failed" >&2; exit 1; }
+
 for team_id in "$TEAM_A_ID" "$TEAM_B_ID" "$TEAM_C_ID" "$TEAM_D_ID"; do
   curl -fsS -X POST "$BASE_URL/tournaments/$TOURNAMENT_ID/teams/$team_id" "${AUTH[@]}" >/dev/null
+  curl -fsS -X POST "$BASE_URL/tournaments/$FIXTURE_TOURNAMENT_ID/teams/$team_id" "${AUTH[@]}" >/dev/null
 done
 
-echo "Tournament fixture setup complete: tournament=$TOURNAMENT_ID teams=$TEAM_A_ID,$TEAM_B_ID,$TEAM_C_ID,$TEAM_D_ID"
-
+echo "Tournament fixture setup complete: readiness=$TOURNAMENT_ID fixture_hardening=$FIXTURE_TOURNAMENT_ID teams=$TEAM_A_ID,$TEAM_B_ID,$TEAM_C_ID,$TEAM_D_ID"
 echo "Fixture generation is intentionally left to the hardening E2E so its first generation call can verify creation counters."
 
 cat >> "$GITHUB_ENV" <<EOF
 E2E_TOURNAMENT_ID=$TOURNAMENT_ID
+E2E_FIXTURE_TOURNAMENT_ID=$FIXTURE_TOURNAMENT_ID
 EOF
