@@ -22,6 +22,7 @@ class MatchResultServiceTest {
 
         assertEquals("WIN_BY_WICKETS", result.resultType());
         assertEquals(teamB, result.winningTeamId());
+        assertEquals(7, result.resultVersion());
         assertEquals(120, result.firstInnings().runs());
         assertEquals(121, result.secondInnings().runs());
     }
@@ -64,7 +65,7 @@ class MatchResultServiceTest {
         Constructor<?> constructor = clazz.getDeclaredConstructors()[0];
         constructor.setAccessible(true);
         return constructor.newInstance(id, "Test Match", "T20", "COMPLETED", teamA, "Team A", teamB, "Team B",
-                10, winner, type, text, teamA, "BAT");
+                10, winner, type, text, teamA, "BAT", 7);
     }
 
     private Object innings(int number, UUID team, String name, int runs, int wickets, int balls, Integer overs, String status) throws Exception {
