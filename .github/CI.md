@@ -16,9 +16,9 @@ The full `Backend CI` suite retains the live API, PostgreSQL, RabbitMQ/STOMP, mu
 It runs:
 - automatically on pushes to `main` and `release`;
 - manually through **Actions → Backend CI → Run workflow**; or
-- on a pull request when the `full-integration` label is applied.
+- on a pull request when the `full-integration` label is applied, or when its title starts with `[full-integration]`.
 
-Apply `full-integration` to changes that materially affect database migrations, authentication/authorization, scoring and match lifecycle, WebSocket/STOMP delivery, tournament lifecycle, payments/entitlements, or deployment/recovery behavior. Keep the label while the PR is being updated so every new commit is fully certified.
+Use the `full-integration` label or `[full-integration]` title prefix for changes that materially affect database migrations, authentication/authorization, scoring and match lifecycle, WebSocket/STOMP delivery, tournament lifecycle, payments/entitlements, or deployment/recovery behavior. Keep the label while the PR is being updated so every new commit is fully certified.
 
 ## Safety policy
 
