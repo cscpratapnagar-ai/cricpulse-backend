@@ -54,6 +54,21 @@ TOURNAMENT_STATUS="$(curl -sS -o "$TMP_DIR/tournament.json" -w '%{http_code}' \
   fail "tournament fixture/authentication precondition failed"
 }
 
+# Seed the delegated manager through the real owner-only API. The tournament
+# setup creates the owner and the second account, but does not grant access.
+MANAGER_USER_ID="$(psql -X -A -t -v ON_ERROR_STOP=1 -c \
+  "SELECT id FROM users WHERE LOWER(TRIM(email))=LOWER(TRIM('$MANAGER_EMAIL'))")"
+[[ -n "$MANAGER_USER_ID" ]] || fail "delegated manager user account is missing"
+MANAGER_ASSIGN_STATUS="$(curl -sS -o "$TMP_DIR/manager-assignment.json" -w '%{http_code}' \
+  -X PUT "$BASE_URL/tournaments/$TOURNAMENT_ID/staff/manager" \
+  -H "Authorization: Bearer $OWNER_TOKEN" -H 'Content-Type: application/json' \
+  --data "$(jq -nc --arg userId "$MANAGER_USER_ID" '{userId:$userId}')")"
+[[ "$MANAGER_ASSIGN_STATUS" == 200 ]] || {
+  echo "Owner could not assign delegated manager (HTTP $MANAGER_ASSIGN_STATUS)" >&2
+  cat "$TMP_DIR/manager-assignment.json" >&2
+  fail "delegated manager setup failed"
+}
+
 request_status() {
   local expected="$1" token="$2" output="$TMP_DIR/response.json" status
   status="$(curl -sS -o "$output" -w '%{http_code}' "$API" -H "Authorization: Bearer $token" -H 'Accept: application/json')"
