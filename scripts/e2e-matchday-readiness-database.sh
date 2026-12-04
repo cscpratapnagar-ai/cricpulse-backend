@@ -132,6 +132,17 @@ jq -S . <<<"$UPDATED" > "$TMP_DIR/owner.json"
 jq -S . <<<"$MANAGER_DATA" > "$TMP_DIR/manager.json"
 diff -u "$TMP_DIR/owner.json" "$TMP_DIR/manager.json" >/dev/null || fail "owner and delegated manager snapshots differ"
 
+# Leave the shared CI tournament unassigned for the dedicated manager lifecycle
+# E2E that runs immediately after this script.
+MANAGER_REVOKE_STATUS="$(curl -sS -o "$TMP_DIR/manager-revoke.json" -w '%{http_code}' \
+  -X DELETE "$BASE_URL/tournaments/$TOURNAMENT_ID/staff/manager/$MANAGER_USER_ID" \
+  -H "Authorization: Bearer $OWNER_TOKEN")"
+[[ "$MANAGER_REVOKE_STATUS" == 204 ]] || {
+  echo "Owner could not clean up delegated manager assignment (HTTP $MANAGER_REVOKE_STATUS)" >&2
+  cat "$TMP_DIR/manager-revoke.json" >&2
+  fail "delegated manager cleanup failed"
+}
+
 echo "[5/8] Verify outsider 404, missing credentials 403 and invalid bearer 401"
 OUTSIDER_TOKEN="$(login_token "$E2E_PLAYER_EMAIL")"
 request_status 404 "$OUTSIDER_TOKEN" >/dev/null
