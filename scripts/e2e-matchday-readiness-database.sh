@@ -132,15 +132,20 @@ jq -S . <<<"$UPDATED" > "$TMP_DIR/owner.json"
 jq -S . <<<"$MANAGER_DATA" > "$TMP_DIR/manager.json"
 diff -u "$TMP_DIR/owner.json" "$TMP_DIR/manager.json" >/dev/null || fail "owner and delegated manager snapshots differ"
 
-echo "[5/8] Verify outsider gets privacy-preserving 404 and unauthenticated gets 401"
+echo "[5/8] Verify outsider 404, missing credentials 403 and invalid bearer 401"
 OUTSIDER_TOKEN="$(login_token "$E2E_PLAYER_EMAIL")"
 request_status 404 "$OUTSIDER_TOKEN" >/dev/null
+# SecurityConfig intentionally maps requests with no bearer credential to 403;
+# malformed bearer credentials use the bearer authentication entry point (401).
 UNAUTH_STATUS="$(curl -sS -o "$TMP_DIR/unauth.json" -w '%{http_code}' "$API")"
-[[ "$UNAUTH_STATUS" == 401 ]] || fail "unauthenticated request expected 401, got $UNAUTH_STATUS"
+[[ "$UNAUTH_STATUS" == 403 ]] || fail "request without credentials expected 403, got $UNAUTH_STATUS"
+INVALID_TOKEN_STATUS="$(curl -sS -o "$TMP_DIR/invalid-token.json" -w '%{http_code}' \
+  "$API" -H 'Authorization: Bearer invalid-ci-token')"
+[[ "$INVALID_TOKEN_STATUS" == 401 ]] || fail "invalid bearer token expected 401, got $INVALID_TOKEN_STATUS"
 UNKNOWN_STATUS="$(curl -sS -o "$TMP_DIR/unknown.json" -w '%{http_code}' \
   "$BASE_URL/tournaments/00000000-0000-0000-0000-000000000001/matchday-readiness" "${OWNER_AUTH[@]}")"
 [[ "$UNKNOWN_STATUS" == 404 ]] || fail "unknown tournament expected 404, got $UNKNOWN_STATUS"
-echo "PASS: outsider 404, unauthenticated 401, unknown tournament 404"
+echo "PASS: outsider 404, no credentials 403, invalid bearer 401, unknown tournament 404"
 
 echo "[6/8] Verify admin access against the actual authority mapping"
 # The CI owner is disposable. Temporarily promote that test identity and restore it
