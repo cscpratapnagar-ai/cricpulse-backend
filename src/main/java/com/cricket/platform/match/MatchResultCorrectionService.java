@@ -77,11 +77,11 @@ public class MatchResultCorrectionService {
                 VALUES (
                     ?, ?, ?,
                     jsonb_build_object(
-                        'resultType', ?, 'winningTeamId', ?, 'resultText', ?,
+                        'resultType', ?, 'winningTeamId', CAST(? AS TEXT), 'resultText', ?,
                         'resultMargin', ?, 'resultSummary', ?, 'version', ?
                     ),
                     jsonb_build_object(
-                        'resultType', ?, 'winningTeamId', ?, 'resultText', ?,
+                        'resultType', ?, 'winningTeamId', CAST(? AS TEXT), 'resultText', ?,
                         'resultMargin', ?, 'resultSummary', ?, 'version', ?
                     ),
                     ?, ?
