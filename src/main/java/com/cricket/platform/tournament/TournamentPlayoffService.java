@@ -100,6 +100,85 @@ final class TournamentPlayoffService {
                         : "Tournament champion has been confirmed.", q1, eliminator, q2, finalFixture, champion);
     }
 
+
+    ReseedResponse reseed(UUID tournamentId,
+                           Supplier<List<TournamentController.PointRow>> standingsSupplier,
+                           UUID actorId) {
+        Map<String, Object> tournament = jdbc.queryForMap(
+                "SELECT status, format, overs FROM tournaments WHERE id=? FOR UPDATE", tournamentId);
+        if (!"ACTIVE".equalsIgnoreCase(Objects.toString(tournament.get("status"), ""))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Playoff bracket can only be reseeded while the tournament is ACTIVE");
+        }
+        List<TournamentController.PointRow> standings = standingsSupplier.get();
+        if (standings.size() < 4) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "At least four ranked teams are required before reseeding the playoff bracket");
+        }
+        Fixture qualifier1 = findStage(tournamentId, "QUALIFIER_1");
+        Fixture eliminator = findStage(tournamentId, "ELIMINATOR");
+        if (qualifier1 == null || eliminator == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A complete Qualifier 1 and Eliminator bracket is required before reseeding");
+        }
+        List<TournamentController.PointRow> topFour = standings.subList(0, 4);
+        boolean changed = !samePair(qualifier1, topFour.get(0).teamId(), topFour.get(1).teamId())
+                || !samePair(eliminator, topFour.get(2).teamId(), topFour.get(3).teamId());
+        if (!changed) {
+            return new ReseedResponse(false, "BRACKET_CURRENT",
+                    "The generated playoff bracket already matches the latest league standings.",
+                    qualifier1, eliminator);
+        }
+        Integer startedFixtures = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM tournament_matches tm
+                JOIN matches m ON m.id=tm.match_id
+                WHERE tm.tournament_id=?
+                  AND tm.stage IN ('QUALIFIER_1','ELIMINATOR','QUALIFIER_2','FINAL')
+                  AND (m.status <> 'SCHEDULED' OR m.toss_winner_team_id IS NOT NULL
+                    OR EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id=m.id)
+                    OR EXISTS (SELECT 1 FROM innings i WHERE i.match_id=m.id))
+                """, Integer.class, tournamentId);
+        if (startedFixtures != null && startedFixtures > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Playoff bracket cannot be reseeded after a fixture has started, toss was recorded, or players were assigned");
+        }
+        jdbc.update("""
+                INSERT INTO tournament_playoff_reseed_audit
+                    (tournament_id, actor_user_id, old_top_four, new_top_four, previous_fixtures)
+                SELECT ?, ?, jsonb_build_array(?, ?, ?, ?), jsonb_build_array(?, ?, ?, ?),
+                       COALESCE(jsonb_agg(jsonb_build_object(
+                           'stage', tm.stage, 'matchId', tm.match_id,
+                           'teamAId', m.team_a_id, 'teamBId', m.team_b_id,
+                           'status', m.status)), '[]'::jsonb)
+                FROM tournament_matches tm JOIN matches m ON m.id=tm.match_id
+                WHERE tm.tournament_id=?
+                  AND tm.stage IN ('QUALIFIER_1','ELIMINATOR','QUALIFIER_2','FINAL')
+                """, tournamentId, actorId,
+                qualifier1.teamAId(), qualifier1.teamBId(), eliminator.teamAId(), eliminator.teamBId(),
+                topFour.get(0).teamId(), topFour.get(1).teamId(),
+                topFour.get(2).teamId(), topFour.get(3).teamId(), tournamentId);
+        // Keep old match rows as detached history; only remove their tournament fixture links.
+        jdbc.update("""
+                DELETE FROM tournament_matches WHERE tournament_id=?
+                  AND stage IN ('QUALIFIER_1','ELIMINATOR','QUALIFIER_2','FINAL')
+                """, tournamentId);
+        Fixture newQualifier1 = createFixture(tournamentId, "QUALIFIER_1", "Qualifier 1",
+                topFour.get(0).teamId(), topFour.get(1).teamId(), tournament);
+        Fixture newEliminator = createFixture(tournamentId, "ELIMINATOR", "Eliminator",
+                topFour.get(2).teamId(), topFour.get(3).teamId(), tournament);
+        return new ReseedResponse(true, "BRACKET_RESEEDED",
+                "The stale playoff bracket was safely replaced using the latest top-four standings.",
+                newQualifier1, newEliminator);
+    }
+
+    private boolean samePair(Fixture fixture, UUID expectedA, UUID expectedB) {
+        return (fixture.teamAId().equals(expectedA) && fixture.teamBId().equals(expectedB))
+                || (fixture.teamAId().equals(expectedB) && fixture.teamBId().equals(expectedA));
+    }
+
+    record ReseedResponse(boolean reseeded, String status, String message,
+                          Fixture qualifier1, Fixture eliminator) {}
+
     private UUID completedWinner(Fixture fixture, String label) {
         if (!"COMPLETED".equalsIgnoreCase(fixture.status())) return null;
         UUID winner = jdbc.queryForObject(
