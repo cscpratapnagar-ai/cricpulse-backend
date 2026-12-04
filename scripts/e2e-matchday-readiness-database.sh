@@ -188,18 +188,14 @@ echo "PASS: distinct empty tournament returns no fixtures"
 # dedicated fixture-hardening E2E immediately after this step owns generation
 # counters and must start from zero fixtures.
 psql -X -v ON_ERROR_STOP=1 <<SQL >/dev/null
+CREATE TEMP TABLE matchday_cleanup_fixture_ids AS
+  SELECT match_id FROM tournament_matches WHERE tournament_id='$TOURNAMENT_ID';
 DELETE FROM match_players
-WHERE match_id IN (SELECT match_id FROM tournament_matches WHERE tournament_id='$TOURNAMENT_ID');
+WHERE match_id IN (SELECT match_id FROM matchday_cleanup_fixture_ids);
 DELETE FROM match_staff
-WHERE match_id IN (SELECT match_id FROM tournament_matches WHERE tournament_id='$TOURNAMENT_ID');
+WHERE match_id IN (SELECT match_id FROM matchday_cleanup_fixture_ids);
 DELETE FROM tournament_matches WHERE tournament_id='$TOURNAMENT_ID';
-DELETE FROM matches
-WHERE id IN (
-  SELECT m.id FROM matches m
-  WHERE NOT EXISTS (SELECT 1 FROM tournament_matches tm WHERE tm.match_id=m.id)
-    AND m.name LIKE 'Fixture %'
-    AND m.id NOT IN (SELECT match_id FROM tournament_matches)
-);
+DELETE FROM matches WHERE id IN (SELECT match_id FROM matchday_cleanup_fixture_ids);
 DELETE FROM user_entitlements
 WHERE tournament_id='$TOURNAMENT_ID' AND package_code='BROADCAST_ADDON'
   AND activation_source='MANUAL';
