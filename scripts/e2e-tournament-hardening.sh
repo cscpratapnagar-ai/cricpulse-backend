@@ -7,6 +7,7 @@ set -euo pipefail
 # Unsafe lifecycle/scheduling requests are rejected without mutation.
 
 BASE_URL="${BASE_URL:-http://localhost:8080/api}"
+SECONDARY_BASE_URL="${SECONDARY_BASE_URL:-$BASE_URL}"
 EMAIL="${EMAIL:-}"
 PASSWORD="${PASSWORD:-}"
 TOURNAMENT_ID="${TOURNAMENT_ID:-}"
@@ -65,24 +66,44 @@ fixture_count_before="$(jq 'length' <<<"$fixtures_before")"
 echo "    teams=$team_count fixtures_before=$fixture_count_before"
 
 echo "[3/7] Generate fixtures once"
-generate1="$(curl -fsS -X POST "$BASE_URL/tournaments/$TOURNAMENT_ID/fixtures/generate" -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json')"
-generated1="$(jq -r '.generated // -1' <<<"$generate1")"
-skipped1="$(jq -r '.skipped // -1' <<<"$generate1")"
-total1="$(jq -r '.total // .totalPairs // -1' <<<"$generate1")"
-[[ "$generated1" =~ ^[0-9]+$ && "$skipped1" =~ ^[0-9]+$ && "$total1" =~ ^[0-9]+$ ]] || { echo "ERROR: first generation response missing counters: $generate1" >&2; exit 1; }
-fixture_count_after_first="$(jq 'length' <<<"$(curl -fsS "$BASE_URL/tournaments/$TOURNAMENT_ID/fixtures" -H "Authorization: Bearer $TOKEN")")"
+# Fire two independent requests concurrently. The tournament row lock must
+# serialize them so the combined generated count is exactly the round-robin total.
+curl -fsS -X POST "$BASE_URL/tournaments/$TOURNAMENT_ID/fixtures/generate" \
+  -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' > "$TMP_DIR/generate-a.json" &
+pid_a=$!
+curl -fsS -X POST "$SECONDARY_BASE_URL/tournaments/$TOURNAMENT_ID/fixtures/generate" \
+  -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' > "$TMP_DIR/generate-b.json" &
+pid_b=$!
+wait "$pid_a"
+wait "$pid_b"
+generate_a="$(cat "$TMP_DIR/generate-a.json")"
+generate_b="$(cat "$TMP_DIR/generate-b.json")"
+generated_a="$(jq -r '.generated // -1' <<<"$generate_a")"
+generated_b="$(jq -r '.generated // -1' <<<"$generate_b")"
+skipped_a="$(jq -r '.skipped // -1' <<<"$generate_a")"
+skipped_b="$(jq -r '.skipped // -1' <<<"$generate_b")"
+total_a="$(jq -r '.total // .totalPairs // -1' <<<"$generate_a")"
+total_b="$(jq -r '.total // .totalPairs // -1' <<<"$generate_b")"
 expected_total=$((team_count * (team_count - 1) / 2))
-[[ "$generated1" -eq "$expected_total" ]] || { echo "ERROR: expected $expected_total generated fixtures, got $generated1" >&2; exit 1; }
-[[ "$skipped1" -eq 0 ]] || { echo "ERROR: first generation skipped $skipped1 pairs" >&2; exit 1; }
-[[ "$total1" -eq "$expected_total" ]] || { echo "ERROR: first generation total $total1; expected $expected_total" >&2; exit 1; }
-[[ "$fixture_count_after_first" -eq "$expected_total" ]] || { echo "ERROR: expected $expected_total unique fixtures after first generation, got $fixture_count_after_first" >&2; exit 1; }
+[[ "$generated_a" =~ ^[0-9]+$ && "$generated_b" =~ ^[0-9]+$ ]] || { echo "ERROR: concurrent generation response missing counters" >&2; exit 1; }
+[[ $((generated_a + generated_b)) -eq "$expected_total" ]] || {
+  echo "ERROR: concurrent requests generated $((generated_a + generated_b)) fixtures; expected exactly $expected_total" >&2
+  exit 1
+}
+[[ $((skipped_a + skipped_b)) -eq "$expected_total" ]] || { echo "ERROR: concurrent skip counters do not account for all pairs" >&2; exit 1; }
+[[ "$total_a" -eq "$expected_total" && "$total_b" -eq "$expected_total" ]] || { echo "ERROR: concurrent response totals do not match expected $expected_total" >&2; exit 1; }
+# Keep the response containing the created fixture IDs for the downstream checks.
+if (( generated_a > 0 )); then generate1="$generate_a"; generated1="$generated_a"; skipped1="$skipped_a"; total1="$total_a"
+else generate1="$generate_b"; generated1="$generated_b"; skipped1="$skipped_b"; total1="$total_b"; fi
+fixture_count_after_first="$(jq 'length' <<<"$(curl -fsS "$BASE_URL/tournaments/$TOURNAMENT_ID/fixtures" -H "Authorization: Bearer $TOKEN")")"
+[[ "$fixture_count_after_first" -eq "$expected_total" ]] || { echo "ERROR: expected $expected_total unique fixtures after concurrent generation, got $fixture_count_after_first" >&2; exit 1; }
 FIXTURE_ID="$(jq -r '.fixtures[0].matchId // empty' <<<"$generate1")"
 FIXTURE_B_ID="$(jq -r '.fixtures[1].matchId // empty' <<<"$generate1")"
 [[ -n "$FIXTURE_ID" && -n "$FIXTURE_B_ID" ]] || { echo "ERROR: generated response did not include fixture identifiers" >&2; exit 1; }
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   printf 'E2E_FIXTURE_A_ID=%s\nE2E_FIXTURE_B_ID=%s\n' "$FIXTURE_ID" "$FIXTURE_B_ID" >> "$GITHUB_ENV"
 fi
-echo "    generated=$generated1 skipped=$skipped1 total=$total1 fixtures=$fixture_count_after_first"
+echo "    concurrent_generated=$((generated_a + generated_b)) concurrent_skipped=$((skipped_a + skipped_b)) total=$total1 fixtures=$fixture_count_after_first"
 
 
 echo "[4/8] Reject reverse-order duplicate team pair"
