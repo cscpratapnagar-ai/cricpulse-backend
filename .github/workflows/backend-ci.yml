@@ -58,6 +58,8 @@ jobs:
         run: |
           bash -n scripts/seed-qualification-test-data.sh
           bash -n scripts/e2e-tournament-registration-squad-playing-xi.sh
+          bash -n scripts/e2e-tournament-hardening.sh
+          bash -n scripts/e2e-tournament-scheduling-hardening.sh
           bash -n scripts/e2e-matchday-readiness-database.sh
           bash -n scripts/e2e-double-round-robin-regression.sh
           bash -n scripts/e2e-scoring-idempotency-retry.sh
