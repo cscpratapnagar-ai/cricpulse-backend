@@ -460,7 +460,7 @@ jobs:
           A_BOWLER_ID: ${{ env.E2E_OWNER_PLAYER_ID }}
         run: bash scripts/e2e-real-scoring-match.sh
 
-      - name: Certify match-result correction, audit history, stale writes and authorization
+      - name: Certify match-result correction, audit history, standings reconciliation, stale writes and authorization
         env:
           BASE_URL: http://localhost:8080/api
           EMAIL: ${{ env.E2E_EMAIL }}

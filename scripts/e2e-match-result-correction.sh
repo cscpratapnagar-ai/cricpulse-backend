@@ -62,11 +62,11 @@ assert_json() {
   jq -e "$@" "$file" >/dev/null || { echo "FAIL: $message" >&2; cat "$file" >&2; exit 1; }
 }
 
-echo "[1/7] Authenticate match owner and a non-manager team player"
+echo "[1/9] Authenticate match owner and a non-manager team player"
 OWNER_TOKEN="$(login_token "$EMAIL")"
 PLAYER_TOKEN="$(login_token "$PLAYER_EMAIL")"
 
-echo "[2/7] Confirm completed match and empty correction history"
+echo "[2/9] Confirm completed match and empty correction history"
 RESULT="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result")"
 assert_json "$RESULT" --arg a "$TEAM_A_ID" --arg b "$TEAM_B_ID" \
   '(.status == "COMPLETED") and ([.firstInnings.teamId,.secondInnings.teamId] | all(. == $a or . == $b))' \
