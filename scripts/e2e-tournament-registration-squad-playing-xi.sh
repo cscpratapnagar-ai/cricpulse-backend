@@ -143,7 +143,7 @@ DB_ROSTER="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM team_memb
 # approval transaction rolls back team, tournament link, first player and status.
 psql -X -v ON_ERROR_STOP=1 <<'SQL'
 CREATE OR REPLACE FUNCTION ci_fail_registration_roster_member() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $ci_fail_registration$
 DECLARE player_name text;
 BEGIN
   SELECT u.full_name INTO player_name
@@ -154,7 +154,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$ci_fail_registration$;
 CREATE TRIGGER ci_fail_registration_roster_member
 BEFORE INSERT ON team_members
 FOR EACH ROW EXECUTE FUNCTION ci_fail_registration_roster_member();
