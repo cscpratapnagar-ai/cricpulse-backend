@@ -25,7 +25,7 @@ public class MatchResultService {
                        m.total_overs,
                        COALESCE(m.winning_team_id, m.winner_team_id) AS winning_team_id,
                        m.result_type, m.result_text,
-                       m.toss_winner_team_id, m.toss_decision
+                       m.toss_winner_team_id, m.toss_decision, m.result_version
                 FROM matches m
                 JOIN teams ta ON ta.id = m.team_a_id
                 JOIN teams tb ON tb.id = m.team_b_id
@@ -46,7 +46,8 @@ public class MatchResultService {
                         rs.getString("result_type"),
                         rs.getString("result_text"),
                         rs.getObject("toss_winner_team_id", UUID.class),
-                        rs.getString("toss_decision")
+                        rs.getString("toss_decision"),
+                        rs.getInt("result_version")
                 ),
                 matchId
         );
@@ -133,7 +134,8 @@ public class MatchResultService {
                 match.id(), match.name(), match.format(), "COMPLETED",
                 detailedResultType, resultText, winner,
                 new TeamScore(first.battingTeamId(), first.battingTeamName(), first.runs(), first.wickets(), first.legalBalls(), first.totalOvers()),
-                new TeamScore(second.battingTeamId(), second.battingTeamName(), second.runs(), second.wickets(), second.legalBalls(), second.totalOvers())
+                new TeamScore(second.battingTeamId(), second.battingTeamName(), second.runs(), second.wickets(), second.legalBalls(), second.totalOvers()),
+                match.resultVersion()
         );
     }
 
@@ -222,7 +224,8 @@ public class MatchResultService {
                 match.id(), match.name(), match.format(), match.status(),
                 detailedResultType, match.resultText(), match.winningTeamId(),
                 new TeamScore(first.battingTeamId(), first.battingTeamName(), first.runs(), first.wickets(), first.legalBalls(), first.totalOvers()),
-                new TeamScore(second.battingTeamId(), second.battingTeamName(), second.runs(), second.wickets(), second.legalBalls(), second.totalOvers())
+                new TeamScore(second.battingTeamId(), second.battingTeamName(), second.runs(), second.wickets(), second.legalBalls(), second.totalOvers()),
+                match.resultVersion()
         );
     }
 
@@ -230,7 +233,7 @@ public class MatchResultService {
             UUID id, String name, String format, String status,
             UUID teamAId, String teamAName, UUID teamBId, String teamBName,
             Integer totalOvers, UUID winningTeamId, String resultType, String resultText,
-            UUID tossWinnerTeamId, String tossDecision
+            UUID tossWinnerTeamId, String tossDecision, int resultVersion
     ) {}
 
     private record InningsScore(
@@ -246,6 +249,6 @@ public class MatchResultService {
     public record Result(
             UUID matchId, String matchName, String format, String status,
             String resultType, String resultText, UUID winningTeamId,
-            TeamScore firstInnings, TeamScore secondInnings
+            TeamScore firstInnings, TeamScore secondInnings, int resultVersion
     ) {}
 }
