@@ -608,6 +608,7 @@ jobs:
       - name: Run tournament fixture hardening E2E
         env:
           BASE_URL: http://localhost:8080/api
+          SECONDARY_BASE_URL: http://localhost:8081/api
           EMAIL: ${{ env.E2E_EMAIL }}
           PASSWORD: ${{ env.E2E_PASSWORD }}
           TOURNAMENT_ID: ${{ env.E2E_FIXTURE_TOURNAMENT_ID }}

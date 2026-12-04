@@ -2,9 +2,9 @@
 
 ## Scope
 
-Tournament-scoped write requests must serialize across all API replicas. The controller uses a PostgreSQL row-level lock on the owning `tournaments` row, held for the full Spring transaction. This prevents concurrent requests from independently reading the same fixture set and inserting duplicate round-robin pairs.
+Tournament-scoped write requests serialize across all API replicas. The controller uses a PostgreSQL row-level lock on the owning `tournaments` row, held for the full Spring transaction. This prevents concurrent requests from independently reading the same fixture set and inserting duplicate round-robin pairs.
 
-The lock is acquired by the following write paths before reading mutable tournament state:
+The lock is acquired by these write paths before reading mutable tournament state:
 
 - `PATCH /api/tournaments/{id}`
 - `PATCH /api/tournaments/{id}/status`
@@ -15,33 +15,43 @@ The lock is acquired by the following write paths before reading mutable tournam
 - `POST /api/tournaments/{id}/fixtures/{matchId}/schedule`
 - `POST /api/tournaments/{id}/playoffs/progress`
 
-The database transaction remains the atomicity boundary: if any fixture insert fails, the transaction rolls back both the generated match rows and tournament-match links.
+The database transaction remains the atomicity boundary: if any fixture insert fails, the transaction rolls back both generated match rows and tournament-match links.
 
 ## CI regression
 
-`scripts/e2e-tournament-hardening.sh` now starts two fixture-generation HTTP requests concurrently against the same empty disposable DRAFT tournament. It verifies:
+`scripts/e2e-tournament-hardening.sh` sends two fixture-generation HTTP requests concurrently to separate API replicas sharing the same PostgreSQL database. It verifies:
 
 1. Both HTTP requests complete successfully.
 2. The sum of both `generated` counters equals exactly `N × (N - 1) / 2`.
 3. The sum of both `skipped` counters accounts for every pair.
 4. Both responses report the same expected pair total.
 5. PostgreSQL-backed fixture listing contains exactly one fixture per unordered team pair.
-6. The existing reverse-order duplicate, retry/idempotency, invalid stage, duplicate registration, past schedule, points-table and qualification checks still pass.
+6. Reverse-order duplicate, retry/idempotency, invalid stage, duplicate registration, past schedule, points-table and qualification checks still pass.
 
-## UI / manual test routing
+## UI test routing and manual checks
 
-Open the organizer UI and use a disposable tournament:
+Use a disposable DRAFT tournament with at least two registered teams. Open the organizer's tournament workspace and test these user-visible screens/actions:
 
-| Screen / route | Action | Expected result |
+| UI location | Action | Expected result |
 | --- | --- | --- |
-| `/tournaments/{id}` | Open a DRAFT tournament with at least two registered teams | Tournament overview loads |
-| `/tournaments/{id}/fixtures` (fixture section from tournament workspace) | Trigger fixture generation twice rapidly from two browser sessions or API clients | Only one fixture per unordered team pair is persisted |
-| `/tournaments/{id}/fixtures` | Refresh after both requests finish | Fixture count remains `N × (N - 1) / 2` |
-| `/tournaments/{id}/status` (status action in overview) | Activate with missing teams/fixtures, then with prerequisites | Invalid activation is rejected; valid DRAFT → ACTIVE succeeds |
-| `/tournaments/{id}/fixtures/{matchId}/schedule` (schedule action on fixture row) | Submit a past time and an exact-time conflict | HTTP 400 / 409 and original database values remain unchanged |
-| `/tournaments/{id}/points-table` | Re-open standings after completed match result changes | Played/win/loss/points/NRR are recalculated from current completed league fixtures |
+| Tournament workspace: `/tournaments/{tournamentId}` | Open a DRAFT tournament | Overview and current status load |
+| Tournament workspace → Teams | Confirm at least two teams are registered | Teams list matches the backend response |
+| Tournament workspace → Fixtures | Trigger Generate Fixtures from two sessions close together | Exactly one fixture per unordered pair is created |
+| Tournament workspace → Fixtures | Refresh both sessions | Fixture count remains `N × (N - 1) / 2`; no duplicate pair appears |
+| Tournament workspace → Status / Activate | Attempt activation before prerequisites, then after adding teams and fixtures | First attempt rejected; valid DRAFT → ACTIVE succeeds |
+| Tournament workspace → Fixture row → Schedule | Submit a past time and a time already used by another fixture | Past time rejected; conflict rejected; saved schedule remains unchanged |
+| Tournament workspace → Points Table | View after match results are completed or corrected | Played, wins, losses, points and NRR reflect current completed league fixtures |
 
-> The route strings above identify the corresponding API resources where applicable; the actual organizer UI uses the tournament workspace and fixture-row actions rather than standalone pages for every API endpoint.
+The route above is the organizer workspace entry point; Teams, Fixtures, Status, Schedule and Points Table are workspace sections/actions, not assumed standalone Angular routes. API endpoints exercised by CI are:
+
+- `GET /api/tournaments/{id}`
+- `GET /api/tournaments/{id}/teams`
+- `POST /api/tournaments/{id}/fixtures/generate`
+- `GET /api/tournaments/{id}/fixtures`
+- `PATCH /api/tournaments/{id}/status`
+- `POST /api/tournaments/{id}/fixtures/{matchId}/schedule`
+- `GET /api/tournaments/{id}/points-table`
+- `GET /api/tournaments/{id}/qualification`
 
 ## Local verification
 
@@ -51,4 +61,4 @@ bash -n scripts/e2e-tournament-hardening.sh
 bash -n scripts/e2e-tournament-scheduling-hardening.sh
 ```
 
-The full integration workflow additionally boots PostgreSQL and two API replicas; its E2E step is the authoritative concurrent-request check.
+The full integration workflow boots PostgreSQL and two API replicas; its concurrent-request E2E is the authoritative cross-replica check.

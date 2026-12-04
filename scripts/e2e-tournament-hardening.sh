@@ -7,6 +7,7 @@ set -euo pipefail
 # Unsafe lifecycle/scheduling requests are rejected without mutation.
 
 BASE_URL="${BASE_URL:-http://localhost:8080/api}"
+SECONDARY_BASE_URL="${SECONDARY_BASE_URL:-$BASE_URL}"
 EMAIL="${EMAIL:-}"
 PASSWORD="${PASSWORD:-}"
 TOURNAMENT_ID="${TOURNAMENT_ID:-}"
@@ -70,7 +71,7 @@ echo "[3/7] Generate fixtures once"
 curl -fsS -X POST "$BASE_URL/tournaments/$TOURNAMENT_ID/fixtures/generate" \
   -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' > "$TMP_DIR/generate-a.json" &
 pid_a=$!
-curl -fsS -X POST "$BASE_URL/tournaments/$TOURNAMENT_ID/fixtures/generate" \
+curl -fsS -X POST "$SECONDARY_BASE_URL/tournaments/$TOURNAMENT_ID/fixtures/generate" \
   -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' > "$TMP_DIR/generate-b.json" &
 pid_b=$!
 wait "$pid_a"
