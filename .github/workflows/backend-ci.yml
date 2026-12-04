@@ -41,6 +41,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout frontend correction UI contract source
+        uses: actions/checkout@v4
+        with:
+          repository: cscpratapnagar-ai/cricpulse-ui
+          ref: main
+          path: frontend-contract
+          persist-credentials: false
+
       - name: Validate E2E script syntax
         run: |
           bash -n scripts/seed-qualification-test-data.sh
@@ -48,6 +56,7 @@ jobs:
           bash -n scripts/e2e-double-round-robin-regression.sh
           bash -n scripts/e2e-scoring-idempotency-retry.sh
           bash -n scripts/e2e-real-scoring-match.sh
+          bash -n scripts/e2e-match-result-correction.sh
           bash -n scripts/e2e-real-wicket-broadcast.sh
           bash -n scripts/e2e-api-replica-failover.sh
           bash -n scripts/e2e-network-reconnect.sh
@@ -60,6 +69,7 @@ jobs:
           bash -n scripts/e2e-rabbitmq-broker-restart.sh
           bash -n scripts/e2e-rabbitmq-stomp-recovery.sh
           node --check scripts/e2e-rabbitmq-stomp-recovery.mjs
+          node --check scripts/test-match-result-correction-ui-contract.mjs
           bash -n scripts/production-release-preflight.sh
           bash -n scripts/production-deployment-smoke.sh
           bash -n scripts/postgres-backup-restore-certification.sh
@@ -157,6 +167,9 @@ jobs:
           done
           echo "PostgreSQL did not become ready" >&2
           exit 1
+
+      - name: Verify frontend and backend match-result correction contract
+        run: node scripts/test-match-result-correction-ui-contract.mjs
 
       - name: Run tests
         run: mvn -B test
@@ -430,6 +443,17 @@ jobs:
           B_NON_STRIKER_ID: ${{ env.E2E_B_PLAYER_ID }}
           A_BOWLER_ID: ${{ env.E2E_OWNER_PLAYER_ID }}
         run: bash scripts/e2e-real-scoring-match.sh
+
+      - name: Certify match-result correction, audit history, stale writes and authorization
+        env:
+          BASE_URL: http://localhost:8080/api
+          EMAIL: ${{ env.E2E_EMAIL }}
+          PLAYER_EMAIL: ${{ env.E2E_PLAYER_EMAIL }}
+          PASSWORD: ${{ env.E2E_PASSWORD }}
+          MATCH_ID: ${{ env.E2E_MATCH_ID }}
+          TEAM_A_ID: ${{ env.E2E_TEAM_A_ID }}
+          TEAM_B_ID: ${{ env.E2E_TEAM_B_ID }}
+        run: bash scripts/e2e-match-result-correction.sh
 
       - name: Certify real Run Out wicket, PostgreSQL projections and STOMP reconnect
         env:
