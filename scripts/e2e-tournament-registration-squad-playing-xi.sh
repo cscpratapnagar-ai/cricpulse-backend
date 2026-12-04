@@ -70,16 +70,31 @@ LOGIN_STATUS="$(curl -sS -b "$COOKIE_JAR" -c "$COOKIE_JAR" -o "$TMP_DIR/login.js
 TOKEN="$(awk '$6 == "CRICPULSE_ACCESS" { value=$7 } END { print value }' "$COOKIE_JAR")"
 AUTH=(-H "Authorization: Bearer $TOKEN")
 
-APPROVED="$(api -X PATCH "$BASE_URL/tournaments/$TOURNAMENT_ID/registrations/$REGISTRATION_ID" --data '{"status":"APPROVED","note":"CI E2E approval"}')"
+# Race two organizer approvals against the same pending registration.
+# The registration row lock must serialize them: exactly one 200 and one 409.
+for attempt in A B; do
+  (
+    curl -sS -b "$COOKIE_JAR" -c "$COOKIE_JAR" -o "$TMP_DIR/review-$attempt.json" -w '%{http_code}' \
+      -X PATCH "$BASE_URL/tournaments/$TOURNAMENT_ID/registrations/$REGISTRATION_ID" \
+      "${AUTH[@]}" -H 'Content-Type: application/json' --data '{"status":"APPROVED","note":"CI concurrent approval"}' \
+      > "$TMP_DIR/review-$attempt.status"
+  ) &
+  eval "REVIEW_PID_$attempt=$!"
+done
+wait "$REVIEW_PID_A"
+wait "$REVIEW_PID_B"
+STATUS_A="$(cat "$TMP_DIR/review-A.status")"
+STATUS_B="$(cat "$TMP_DIR/review-B.status")"
+if [[ "$STATUS_A" == "200" && "$STATUS_B" == "409" ]]; then
+  APPROVED="$(cat "$TMP_DIR/review-A.json")"
+elif [[ "$STATUS_B" == "200" && "$STATUS_A" == "409" ]]; then
+  APPROVED="$(cat "$TMP_DIR/review-B.json")"
+else
+  fail "concurrent approvals must produce exactly one 200 and one 409 (got $STATUS_A and $STATUS_B)"
+fi
 TEAM_ID="$(jq -r '.teamId // empty' <<<"$APPROVED")"
 [[ -n "$TEAM_ID" ]] || fail "approval did not return created team id"
 [[ "$(jq -r '.status' <<<"$APPROVED")" == "APPROVED" ]] || fail "registration status is not APPROVED"
-
-# Approval is one-shot: a repeated review must conflict, not create another team.
-REVIEW_STATUS="$(curl -sS -b "$COOKIE_JAR" -c "$COOKIE_JAR" -o "$TMP_DIR/review-again.json" -w '%{http_code}' \
-  -X PATCH "$BASE_URL/tournaments/$TOURNAMENT_ID/registrations/$REGISTRATION_ID" \
-  "${AUTH[@]}" -H 'Content-Type: application/json' --data '{"status":"APPROVED"}')"
-[[ "$REVIEW_STATUS" == "409" ]] || fail "duplicate approval should return 409, got $REVIEW_STATUS"
 
 MATCH="$(api -X POST "$BASE_URL/matches" --data "$(jq -nc --arg n "Registration Squad Match $SUFFIX" --arg a "$EXISTING_TEAM_ID" --arg b "$TEAM_ID" '{name:$n,teamAId:$a,teamBId:$b,format:"T20",totalOvers:20}')")"
 MATCH_ID="$(jq -r '.id // empty' <<<"$MATCH")"
