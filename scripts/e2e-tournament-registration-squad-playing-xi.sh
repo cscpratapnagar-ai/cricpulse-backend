@@ -183,6 +183,45 @@ XI_AFTER_RESELECT="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
 RESELECTED_ROLE_COUNT="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND player_id='$PLAYER_ONE_ID' AND (is_captain OR is_vice_captain OR is_wicket_keeper)")"
 [[ "$RESELECTED_ROLE_COUNT" == "0" ]] || fail "reselected player should not retain designated roles"
 
+# Restore a complete designated-role baseline after the intentional remove/reselect
+# lifecycle above. The next LIVE/COMPLETED assertions must prove these existing
+# assignments remain unchanged when both mutation endpoints are rejected.
+api -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" \
+  --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$PLAYER_TWO_ID" '{teamId:$team,playerId:$player,captain:true,viceCaptain:true,wicketKeeper:true}')" >/dev/null
+BASELINE_ROLE_COUNTS="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FILTER (WHERE is_captain), count(*) FILTER (WHERE is_vice_captain), count(*) FILTER (WHERE is_wicket_keeper) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_playing_xi=TRUE")"
+[[ "$BASELINE_ROLE_COUNTS" == "1|1|1" ]] || fail "pre-lock Playing XI must have exactly one captain, vice-captain and wicket-keeper (got $BASELINE_ROLE_COUNTS)"
+
+# Simulate the scoring lifecycle transition in the disposable CI database.
+# Once a match is LIVE or COMPLETED, neither selecting nor removing XI members is allowed.
+assert_playing_xi_locked_for_status() {
+  local match_status="$1"
+  psql -X -v ON_ERROR_STOP=1 -c "UPDATE matches SET status='$match_status' WHERE id='$MATCH_ID'" >/dev/null
+
+  local add_status remove_status
+  add_status="$(curl -sS -o "$TMP_DIR/locked-add-$match_status.json" -w '%{http_code}' \
+    -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" "${AUTH[@]}" -H 'Content-Type: application/json' \
+    --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$PLAYER_THREE_ID" '{teamId:$team,playerId:$player,captain:true,viceCaptain:false,wicketKeeper:false}')")"
+  [[ ! "$add_status" =~ ^2 ]] || fail "Playing XI selection must be rejected when match status is $match_status"
+
+  remove_status="$(curl -sS -o "$TMP_DIR/locked-remove-$match_status.json" -w '%{http_code}' \
+    -X DELETE "$BASE_URL/matches/$MATCH_ID/playing-xi/$TEAM_ID/$PLAYER_ONE_ID" "${AUTH[@]}")"
+  [[ ! "$remove_status" =~ ^2 ]] || fail "Playing XI removal must be rejected when match status is $match_status"
+
+  local xi_count captain_count vice_count keeper_count player_one_count
+  xi_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_playing_xi=TRUE")"
+  captain_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_captain=TRUE")"
+  vice_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_vice_captain=TRUE")"
+  keeper_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_wicket_keeper=TRUE")"
+  player_one_count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND player_id='$PLAYER_ONE_ID' AND is_playing_xi=TRUE")"
+  [[ "$xi_count" == "11" && "$captain_count" == "1" && "$vice_count" == "1" && "$keeper_count" == "1" && "$player_one_count" == "1" ]] || \
+    fail "Playing XI or designated roles changed after match entered $match_status"
+  echo "PASS: Playing XI is immutable while match status is $match_status"
+}
+PLAYER_THREE_ID="$(jq -r --arg one "$PLAYER_ONE_ID" --arg two "$PLAYER_TWO_ID" '.[] | select(.playerId != $one and .playerId != $two) | .playerId' <<<"$SQUAD" | head -n 1)"
+[[ -n "$PLAYER_THREE_ID" && "$PLAYER_THREE_ID" != "null" ]] || fail "third squad player missing for lifecycle lock test"
+assert_playing_xi_locked_for_status LIVE
+assert_playing_xi_locked_for_status COMPLETED
+
 DB_ROSTER="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM team_members tm JOIN players p ON p.id=tm.player_id JOIN users u ON u.id=p.user_id WHERE tm.team_id='$TEAM_ID' AND ((u.full_name='Registered Player One $SUFFIX' AND p.jersey_number=71 AND p.batting_style='RIGHT_HAND' AND p.bowling_style='FAST') OR (u.full_name='Registered Player Two $SUFFIX' AND p.jersey_number=72 AND p.batting_style='LEFT_HAND' AND p.bowling_style='OFF_SPIN'))")"
 [[ "$DB_ROSTER" == "2" ]] || fail "database roster did not preserve jersey/batting/bowling data (found $DB_ROSTER)"
 
