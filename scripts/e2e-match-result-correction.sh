@@ -74,7 +74,65 @@ assert_json "$RESULT" --arg a "$TEAM_A_ID" --arg b "$TEAM_B_ID" \
 HISTORY="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result/history")"
 assert_json "$HISTORY" 'length == 0' "fresh CI fixture unexpectedly has correction history"
 
-echo "[3/7] Reject invalid payloads without creating audit rows"
+echo "[3/9] Link the completed match to a disposable league tournament"
+RECON_TOURNAMENT="$(curl -fsS -X POST "$BASE_URL/tournaments" \
+  -H "Authorization: Bearer $OWNER_TOKEN" -H 'Content-Type: application/json' \
+  --data "$(jq -nc --arg name "Result reconciliation E2E $(date -u +%Y%m%d-%H%M%S)" \
+    '{name:$name,format:"T20",overs:20,location:"CI",startDate:null}')")"
+RECON_TOURNAMENT_ID="$(jq -r '.id // empty' <<<"$RECON_TOURNAMENT")"
+[[ -n "$RECON_TOURNAMENT_ID" ]] || { echo "FAIL: could not create reconciliation tournament" >&2; exit 1; }
+for team_id in "$TEAM_A_ID" "$TEAM_B_ID"; do
+  curl -fsS -X POST "$BASE_URL/tournaments/$RECON_TOURNAMENT_ID/teams/$team_id" \
+    -H "Authorization: Bearer $OWNER_TOKEN" >/dev/null
+done
+curl -fsS -X POST "$BASE_URL/tournaments/$RECON_TOURNAMENT_ID/matches/$MATCH_ID?stage=LEAGUE" \
+  -H "Authorization: Bearer $OWNER_TOKEN" -H 'Accept: application/json' >/dev/null
+
+BASELINE_POINTS="$(curl -fsS "$BASE_URL/tournaments/$RECON_TOURNAMENT_ID/points-table" \
+  -H "Authorization: Bearer $OWNER_TOKEN")"
+BASELINE_NRR_A="$(jq -r --arg id "$TEAM_A_ID" '.[] | select(.teamId == $id) | .nrr' <<<"$BASELINE_POINTS")"
+BASELINE_NRR_B="$(jq -r --arg id "$TEAM_B_ID" '.[] | select(.teamId == $id) | .nrr' <<<"$BASELINE_POINTS")"
+[[ -n "$BASELINE_NRR_A" && -n "$BASELINE_NRR_B" ]] || { echo "FAIL: initial points table is missing tournament teams" >&2; exit 1; }
+
+assert_reconciliation() {
+  local label="$1" a_wins="$2" a_losses="$3" a_ties="$4" a_points="$5"
+  local b_wins="$6" b_losses="$7" b_ties="$8" b_points="$9"
+  local points qualification
+  points="$(curl -fsS "$BASE_URL/tournaments/$RECON_TOURNAMENT_ID/points-table" \
+    -H "Authorization: Bearer $OWNER_TOKEN")"
+  jq -e --arg a "$TEAM_A_ID" --arg b "$TEAM_B_ID" \
+    --arg nrrA "$BASELINE_NRR_A" --arg nrrB "$BASELINE_NRR_B" \
+    --argjson aw "$a_wins" --argjson al "$a_losses" --argjson at "$a_ties" --argjson ap "$a_points" \
+    --argjson bw "$b_wins" --argjson bl "$b_losses" --argjson bt "$b_ties" --argjson bp "$b_points" '
+      ([.[] | select(.teamId == $a)][0] |
+        .played == 1 and .wins == $aw and .losses == $al and .ties == $at and .points == $ap
+        and (.nrr | tostring) == $nrrA)
+      and
+      ([.[] | select(.teamId == $b)][0] |
+        .played == 1 and .wins == $bw and .losses == $bl and .ties == $bt and .points == $bp
+        and (.nrr | tostring) == $nrrB)
+    ' <<<"$points" >/dev/null || {
+      echo "FAIL: $label did not reconcile points table" >&2
+      jq . <<<"$points" >&2
+      exit 1
+    }
+  qualification="$(curl -fsS "$BASE_URL/tournaments/$RECON_TOURNAMENT_ID/qualification" \
+    -H "Authorization: Bearer $OWNER_TOKEN")"
+  jq -e --arg a "$TEAM_A_ID" --arg b "$TEAM_B_ID" \
+    --argjson ap "$a_points" --argjson bp "$b_points" '
+      .eligible == false and (.qualifiers | length) == 0
+      and ([.table[] | select(.teamId == $a)][0].points == $ap)
+      and ([.table[] | select(.teamId == $b)][0].points == $bp)
+    ' <<<"$qualification" >/dev/null || {
+      echo "FAIL: $label did not reconcile qualification preview" >&2
+      jq . <<<"$qualification" >&2
+      exit 1
+    }
+  echo "    PASS: $label -> points table and qualification agree"
+}
+
+echo "    tournament=$RECON_TOURNAMENT_ID match=$MATCH_ID"
+echo "[4/9] Reject invalid payloads without creating audit rows"
 INVALID_REASON="$(jq -nc --arg winner "$TEAM_A_ID" '{expectedVersion:0,resultType:"WIN",winningTeamId:$winner,resultMargin:2,resultText:"Corrected result",reason:"too short"}')"
 expect_status 400 "$OWNER_TOKEN" PATCH "/matches/$MATCH_ID/result" "$INVALID_REASON" >/dev/null
 INVALID_TYPE="$(jq -nc '{expectedVersion:0,resultType:"SUPER_WIN",winningTeamId:null,resultMargin:0,resultText:"Invalid result",reason:"A valid correction reason"}')"
@@ -82,7 +140,7 @@ expect_status 400 "$OWNER_TOKEN" PATCH "/matches/$MATCH_ID/result" "$INVALID_TYP
 HISTORY="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result/history")"
 assert_json "$HISTORY" 'length == 0' "invalid requests must not create audit records"
 
-echo "[4/7] Correct winner and verify persisted version-1 audit snapshot"
+echo "[5/9] Correct winner and verify persisted version-1 audit snapshot"
 WIN_TEXT="Team A awarded victory by 2 runs"
 WIN_BODY="$(jq -nc --arg winner "$TEAM_A_ID" --arg text "$WIN_TEXT" \
   '{expectedVersion:0,resultType:"WIN",winningTeamId:$winner,resultMargin:2,resultText:$text,reason:"Official scorecard review confirmed the winner"}')"
@@ -94,8 +152,9 @@ HISTORY="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result/histo
 assert_json "$HISTORY" --arg text "$WIN_TEXT" \
   'length == 1 and .[0].previousVersion == 0 and .[0].newVersion == 1 and (.[0].previousResult | fromjson | .resultText) != $text and (.[0].correctedResult | fromjson | .resultText) == $text and .[0].reason == "Official scorecard review confirmed the winner" and  (.[0].actor | length) > 0' \
   "first before/after snapshot, actor, reason or version transition was not persisted"
+assert_reconciliation "WIN correction" 1 0 0 2 0 1 0 0
 
-echo "[5/7] Apply second correction, verify ordered history and reject stale version"
+echo "[6/9] Apply second correction, verify ordered history and reject stale version"
 TIE_BODY="$(jq -nc '{expectedVersion:1,resultType:"TIE",winningTeamId:null,resultMargin:0,resultText:"Match tied after official review",reason:"Video review overturned the original scoring decision"}')"
 CORRECTION2="$(expect_status 200 "$OWNER_TOKEN" PATCH "/matches/$MATCH_ID/result" "$TIE_BODY")"
 assert_json "$CORRECTION2" '.version == 2 and .resultType == "TIE" and .winningTeamId == null and .resultMargin == 0' \
@@ -112,7 +171,9 @@ assert_json "$FINAL_RESULT" '.resultType == "TIE" and .resultText == "Match tied
 HISTORY_AFTER_STALE="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result/history")"
 assert_json "$HISTORY_AFTER_STALE" 'length == 2' "stale request changed audit history"
 
-echo "[6/7] Verify ordinary team player cannot view or mutate correction history"
+assert_reconciliation "TIE correction" 0 0 1 1 0 0 1 1
+
+echo "[7/9] Verify ordinary team player cannot view or mutate correction history"
 expect_status 403 "$PLAYER_TOKEN" GET "/matches/$MATCH_ID/result/history" >/dev/null
 PLAYER_PATCH="$(jq -nc --arg winner "$TEAM_B_ID" '{expectedVersion:2,resultType:"WIN",winningTeamId:$winner,resultMargin:1,resultText:"Unauthorized overwrite",reason:"Player must not be allowed to edit"}')"
 expect_status 403 "$PLAYER_TOKEN" PATCH "/matches/$MATCH_ID/result" "$PLAYER_PATCH" >/dev/null
@@ -120,7 +181,7 @@ FINAL_RESULT="$(expect_status 200 "$OWNER_TOKEN" GET "/matches/$MATCH_ID/result"
 assert_json "$FINAL_RESULT" '.resultType == "TIE" and .resultText == "Match tied after official review"' \
   "unauthorized request changed the match result"
 
-echo "[7/7] Verify database row version and immutable correction count"
+echo "[8/9] Verify database row version and immutable correction count"
 DB_STATE="$(psql -X -v ON_ERROR_STOP=1 -Atc \
   "SELECT m.result_version || ':' || COUNT(c.correction_id) FROM matches m LEFT JOIN match_result_corrections c ON c.match_id=m.id WHERE m.id='$MATCH_ID'::uuid GROUP BY m.id")"
 [[ "$DB_STATE" == "2:2" ]] || { echo "FAIL: expected database version/count 2:2, received $DB_STATE" >&2; exit 1; }
@@ -129,5 +190,10 @@ DB_SNAPSHOTS="$(psql -X -v ON_ERROR_STOP=1 -Atc \
 [[ "$DB_SNAPSHOTS" == "2" ]] || { echo "FAIL: expected two complete database audit snapshots, received $DB_SNAPSHOTS" >&2; exit 1; }
 
 echo
-echo "=== MATCH RESULT CORRECTION E2E PASSED ==="
-echo "Verified authorized corrections, invalid payload rejection, immutable audit history, stale-version 409, non-manager 403 and PostgreSQL persistence."
+echo "[9/9] Verify corrected result is still linked to exactly one league fixture"
+LINKED_COUNT="$(psql -X -v ON_ERROR_STOP=1 -Atc \\
+  "SELECT COUNT(*) FROM tournament_matches WHERE tournament_id='$RECON_TOURNAMENT_ID'::uuid AND match_id='$MATCH_ID'::uuid AND stage='LEAGUE'")"
+[[ "$LINKED_COUNT" == "1" ]] || { echo "FAIL: expected one league link, found $LINKED_COUNT" >&2; exit 1; }
+
+echo "=== MATCH RESULT CORRECTION + STANDINGS RECONCILIATION E2E PASSED ==="
+echo "Verified authorized corrections, invalid payload rejection, immutable audit history, stale-version 409, non-manager 403, PostgreSQL persistence, live points-table recalculation and qualification consistency."
