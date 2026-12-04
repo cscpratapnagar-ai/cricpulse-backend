@@ -21,7 +21,8 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 RESPONSE="$TMP_DIR/response.json"
 
 login_token() {
-  local email="$1" jar="$TMP_DIR/$(printf '%s' "$email" | tr '@.' '__').cookies"
+  local email="$1"
+  local jar="$TMP_DIR/$(printf '%s' "$email" | tr '@.' '__').cookies"
   curl -fsS -b "$jar" -c "$jar" "$BASE_URL/auth/csrf" >/dev/null
   local csrf
   csrf="$(awk '$6 == "XSRF-TOKEN" { value=$7 } END { print value }' "$jar")"
@@ -191,8 +192,7 @@ DB_SNAPSHOTS="$(psql -X -v ON_ERROR_STOP=1 -Atc \
 
 echo
 echo "[9/9] Verify corrected result is still linked to exactly one league fixture"
-LINKED_COUNT="$(psql -X -v ON_ERROR_STOP=1 -Atc \\
-  "SELECT COUNT(*) FROM tournament_matches WHERE tournament_id='$RECON_TOURNAMENT_ID'::uuid AND match_id='$MATCH_ID'::uuid AND stage='LEAGUE'")"
+LINKED_COUNT="$(psql -X -v ON_ERROR_STOP=1 -Atc "SELECT COUNT(*) FROM tournament_matches WHERE tournament_id='$RECON_TOURNAMENT_ID'::uuid AND match_id='$MATCH_ID'::uuid AND stage='LEAGUE'")"
 [[ "$LINKED_COUNT" == "1" ]] || { echo "FAIL: expected one league link, found $LINKED_COUNT" >&2; exit 1; }
 
 echo "=== MATCH RESULT CORRECTION + STANDINGS RECONCILIATION E2E PASSED ==="
