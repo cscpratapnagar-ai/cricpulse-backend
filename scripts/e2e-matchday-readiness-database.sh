@@ -184,6 +184,28 @@ jq -e --arg id "$OTHER_ID" '.tournament.id == $id and .totalFixtures == 0 and (.
   || fail "empty tournament leaked another tournament's fixtures"
 echo "PASS: distinct empty tournament returns no fixtures"
 
+# Restore the shared CI tournament to its original empty-fixture state. The
+# dedicated fixture-hardening E2E immediately after this step owns generation
+# counters and must start from zero fixtures.
+psql -X -v ON_ERROR_STOP=1 <<SQL >/dev/null
+DELETE FROM match_players
+WHERE match_id IN (SELECT match_id FROM tournament_matches WHERE tournament_id='$TOURNAMENT_ID');
+DELETE FROM match_staff
+WHERE match_id IN (SELECT match_id FROM tournament_matches WHERE tournament_id='$TOURNAMENT_ID');
+DELETE FROM tournament_matches WHERE tournament_id='$TOURNAMENT_ID';
+DELETE FROM matches
+WHERE id IN (
+  SELECT m.id FROM matches m
+  WHERE NOT EXISTS (SELECT 1 FROM tournament_matches tm WHERE tm.match_id=m.id)
+    AND m.name LIKE 'Fixture %'
+    AND m.id NOT IN (SELECT match_id FROM tournament_matches)
+);
+DELETE FROM user_entitlements
+WHERE tournament_id='$TOURNAMENT_ID' AND package_code='BROADCAST_ADDON'
+  AND activation_source='MANUAL';
+SQL
+echo "PASS: cleaned disposable readiness fixtures and entitlement for following tournament E2Es"
+
 restore_role
 trap 'rm -rf "$TMP_DIR"' EXIT
 echo
