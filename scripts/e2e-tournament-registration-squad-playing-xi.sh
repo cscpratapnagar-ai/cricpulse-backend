@@ -78,7 +78,7 @@ TEAM_ID="$(jq -r '.teamId // empty' <<<"$APPROVED")"
 # Approval is one-shot: a repeated review must conflict, not create another team.
 REVIEW_STATUS="$(curl -sS -b "$COOKIE_JAR" -c "$COOKIE_JAR" -o "$TMP_DIR/review-again.json" -w '%{http_code}' \
   -X PATCH "$BASE_URL/tournaments/$TOURNAMENT_ID/registrations/$REGISTRATION_ID" \
-  -H 'Content-Type: application/json' --data '{"status":"APPROVED"}')"
+  "${AUTH[@]}" -H 'Content-Type: application/json' --data '{"status":"APPROVED"}')"
 [[ "$REVIEW_STATUS" == "409" ]] || fail "duplicate approval should return 409, got $REVIEW_STATUS"
 
 MATCH="$(api -X POST "$BASE_URL/matches" --data "$(jq -nc --arg n "Registration Squad Match $SUFFIX" --arg a "$EXISTING_TEAM_ID" --arg b "$TEAM_ID" '{name:$n,teamAId:$a,teamBId:$b,format:"T20",totalOvers:20}')")"
