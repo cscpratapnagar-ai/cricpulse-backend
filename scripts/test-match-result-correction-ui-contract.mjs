@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const ui = readFileSync('frontend-contract/src/app/match-result.component.ts', 'utf8');
+const api = readFileSync('src/main/java/com/cricket/platform/match/MatchResultController.java', 'utf8');
+
+for (const [label, source, tokens] of [
+  ['frontend', ui, [
+    '${this.api}/${id}/result/history',
+    'this.http.patch<CorrectionResponse>',
+    'expectedVersion: this.currentVersion',
+    'reason: this.draft.reason.trim()',
+    'error.status === 409',
+    'entry.previousVersion',
+    'entry.newVersion',
+    'entry.actor'
+  ]],
+  ['backend', api, [
+    '@PatchMapping("/{matchId}/result")',
+    '@GetMapping("/{matchId}/result/history")',
+    'scoringAccess.requireMatchManager(matchId, authentication)',
+    '@NotBlank @Size(min = 10, max = 500) String reason'
+  ]]
+]) {
+  for (const token of tokens) {
+    assert.ok(source.includes(token), `Missing ${label} correction integration contract: ${token}`);
+  }
+}
+console.log('Frontend/backend match-result correction integration contract passed.');
