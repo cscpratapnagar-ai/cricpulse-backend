@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: cscpratapnagar-ai/cricpulse-ui
-          ref: main
+          ref: develop
           path: frontend-contract
           persist-credentials: false
 
