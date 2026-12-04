@@ -56,7 +56,7 @@ api -X PATCH "$BASE_URL/tournaments/$TOURNAMENT_ID/registration" --data '{"open"
 
 REGISTRATION_PAYLOAD="$(jq -nc --arg team "Registration XI $SUFFIX" --arg email "$EMAIL" \
   --arg p1 "Registered Player One $SUFFIX" --arg p2 "Registered Player Two $SUFFIX" \
-  '{teamName:$team,city:"CI",contactName:"CI Organizer",contactEmail:$email,contactPhone:"9000000000",players:[{fullName:$p1,jerseyNumber:71,battingStyle:"RIGHT_HAND",bowlingStyle:"FAST"},{fullName:$p2,jerseyNumber:72,battingStyle:"LEFT_HAND",bowlingStyle:"OFF_SPIN"}]}')"
+  '{teamName:$team,city:"CI",contactName:"CI Organizer",contactEmail:$email,contactPhone:"9000000000",players:([{fullName:$p1,jerseyNumber:71,battingStyle:"RIGHT_HAND",bowlingStyle:"FAST"},{fullName:$p2,jerseyNumber:72,battingStyle:"LEFT_HAND",bowlingStyle:"OFF_SPIN"}] + [range(3;13) as $i | {fullName:("Registered Player "+($i|tostring)+" "+$team),jerseyNumber:(70+$i),battingStyle:"RIGHT_HAND",bowlingStyle:"MEDIUM"}])}')"
 REGISTRATION="$(status_request 201 -X POST "$BASE_URL/public/tournaments/$TOURNAMENT_ID/registrations" -H 'Content-Type: application/json' --data "$REGISTRATION_PAYLOAD")"
 REGISTRATION_ID="$(jq -r '.id // empty' <<<"$REGISTRATION")"
 [[ -n "$REGISTRATION_ID" ]] || fail "public registration returned no id"
@@ -101,17 +101,40 @@ MATCH_ID="$(jq -r '.id // empty' <<<"$MATCH")"
 [[ -n "$MATCH_ID" ]] || fail "match creation returned no id"
 
 SQUAD="$(api "$BASE_URL/matches/$MATCH_ID/teams/$TEAM_ID/members")"
-[[ "$(jq 'length' <<<"$SQUAD")" == "2" ]] || fail "match squad should contain exactly 2 registered players"
+[[ "$(jq 'length' <<<"$SQUAD")" == "12" ]] || fail "match squad should contain exactly 12 registered players"
 PLAYER_ONE_ID="$(jq -r '.[] | select(.fullName | startswith("Registered Player One")) | .playerId' <<<"$SQUAD")"
 PLAYER_TWO_ID="$(jq -r '.[] | select(.fullName | startswith("Registered Player Two")) | .playerId' <<<"$SQUAD")"
 [[ -n "$PLAYER_ONE_ID" && "$PLAYER_ONE_ID" != "null" && -n "$PLAYER_TWO_ID" && "$PLAYER_TWO_ID" != "null" ]] || fail "registered players missing from match squad"
 
+# Fill two Playing XI places first, then race the remaining ten eligible players
+# for the final nine places. The match-row lock must cap the result at exactly 11.
 for player_id in "$PLAYER_ONE_ID" "$PLAYER_TWO_ID"; do
   api -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" \
     --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$player_id" '{teamId:$team,playerId:$player,captain:false,viceCaptain:false,wicketKeeper:false}')" >/dev/null
 done
+mapfile -t REMAINING_PLAYER_IDS < <(jq -r '.[] | select(.playerId != "'"$PLAYER_ONE_ID"'" and .playerId != "'"$PLAYER_TWO_ID"'") | .playerId' <<<"$SQUAD")
+for index in "${!REMAINING_PLAYER_IDS[@]}"; do
+  (
+    curl -sS -o "$TMP_DIR/xi-$index.json" -w '%{http_code}' \
+      -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" "${AUTH[@]}" -H 'Content-Type: application/json' \
+      --data "$(jq -nc --arg team "$TEAM_ID" --arg player "${REMAINING_PLAYER_IDS[$index]}" '{teamId:$team,playerId:$player,captain:false,viceCaptain:false,wicketKeeper:false}')" \
+      > "$TMP_DIR/xi-$index.status"
+  ) &
+done
+wait
+SUCCESSFUL_ADDITIONS=0
+REJECTED_ADDITIONS=0
+for index in "${!REMAINING_PLAYER_IDS[@]}"; do
+  code="$(cat "$TMP_DIR/xi-$index.status")"
+  if [[ "$code" =~ ^2 ]]; then
+    SUCCESSFUL_ADDITIONS=$((SUCCESSFUL_ADDITIONS + 1))
+  else
+    REJECTED_ADDITIONS=$((REJECTED_ADDITIONS + 1))
+  fi
+done
+[[ "$SUCCESSFUL_ADDITIONS" == "9" && "$REJECTED_ADDITIONS" == "1" ]] || fail "concurrent Playing XI additions must yield 9 successes and 1 rejection (got $SUCCESSFUL_ADDITIONS/$REJECTED_ADDITIONS)"
 XI="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
-[[ "$(jq --arg team "$TEAM_ID" '[.[] | select(.teamId==$team)] | length' <<<"$XI")" == "2" ]] || fail "both registered players were not persisted in Playing XI"
+[[ "$(jq --arg team "$TEAM_ID" '[.[] | select(.teamId==$team)] | length' <<<"$XI")" == "11" ]] || fail "Playing XI must persist exactly 11 players after concurrent selection"
 
 DB_ROSTER="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM team_members tm JOIN players p ON p.id=tm.player_id JOIN users u ON u.id=p.user_id WHERE tm.team_id='$TEAM_ID' AND ((u.full_name='Registered Player One $SUFFIX' AND p.jersey_number=71 AND p.batting_style='RIGHT_HAND' AND p.bowling_style='FAST') OR (u.full_name='Registered Player Two $SUFFIX' AND p.jersey_number=72 AND p.batting_style='LEFT_HAND' AND p.bowling_style='OFF_SPIN'))")"
 [[ "$DB_ROSTER" == "2" ]] || fail "database roster did not preserve jersey/batting/bowling data (found $DB_ROSTER)"
@@ -119,3 +142,4 @@ DB_ROSTER="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM team_memb
 echo "PASS: public registration -> approval -> team roster -> match squad -> Playing XI"
 echo "PASS: duplicate approval rejected with HTTP 409"
 echo "PASS: jersey numbers and batting/bowling styles persisted"
+echo "PASS: concurrent Playing XI selection is capped at exactly 11 players"
