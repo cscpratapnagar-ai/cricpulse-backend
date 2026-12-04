@@ -37,6 +37,28 @@ class TournamentStandingsCalculatorTest {
     }
 
     @Test
+    void resultCorrectionFromWinToTieReconcilesPointsButPreservesScorecardNrr() {
+        var completedWin = match(a, b, "WIN", a,
+                innings(a, 150, 4, 120, 20), innings(b, 140, 6, 120, 20));
+        var correctedTie = match(a, b, "TIE", null,
+                innings(a, 150, 4, 120, 20), innings(b, 140, 6, 120, 20));
+
+        var before = calculate(completedWin);
+        var after = calculate(correctedTie);
+
+        assertEquals(2, row(before, a).points());
+        assertEquals(0, row(before, b).points());
+        assertEquals(1, row(after, a).points());
+        assertEquals(1, row(after, b).points());
+        assertEquals(1, row(after, a).ties());
+        assertEquals(1, row(after, b).ties());
+        assertEquals(0, row(after, a).wins());
+        assertEquals(0, row(after, b).losses());
+        assertEquals(row(before, a).nrr(), row(after, a).nrr(), 0.0001);
+        assertEquals(row(before, b).nrr(), row(after, b).nrr(), 0.0001);
+    }
+
+    @Test
     void noResultCountsAsPlayedAndAwardsOnePointWithoutPollutingNrr() {
         var match = match(a, b, "NO_RESULT", null,
                 innings(a, 40, 1, 30, 20), innings(b, 0, 0, 0, 20));
