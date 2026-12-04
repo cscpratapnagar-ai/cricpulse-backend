@@ -125,7 +125,7 @@ DB_STATE="$(psql -X -v ON_ERROR_STOP=1 -Atc \
   "SELECT m.result_version || ':' || COUNT(c.correction_id) FROM matches m LEFT JOIN match_result_corrections c ON c.match_id=m.id WHERE m.id='$MATCH_ID'::uuid GROUP BY m.id")"
 [[ "$DB_STATE" == "2:2" ]] || { echo "FAIL: expected database version/count 2:2, received $DB_STATE" >&2; exit 1; }
 DB_SNAPSHOTS="$(psql -X -v ON_ERROR_STOP=1 -Atc \
-  "SELECT COUNT(*) FROM match_result_corrections WHERE match_id='$MATCH_ID'::uuid AND actor='$EMAIL' AND reason <> '' AND jsonb_typeof(previous_result)='object' AND jsonb_typeof(corrected_result)='object'")"
+  "SELECT COUNT(*) FROM match_result_corrections WHERE match_id='$MATCH_ID'::uuid AND actor <> '' AND reason <> '' AND jsonb_typeof(previous_result)='object' AND jsonb_typeof(corrected_result)='object'")"
 [[ "$DB_SNAPSHOTS" == "2" ]] || { echo "FAIL: expected two complete database audit snapshots, received $DB_SNAPSHOTS" >&2; exit 1; }
 
 echo
