@@ -139,7 +139,51 @@ XI="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
 DB_ROSTER="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM team_members tm JOIN players p ON p.id=tm.player_id JOIN users u ON u.id=p.user_id WHERE tm.team_id='$TEAM_ID' AND ((u.full_name='Registered Player One $SUFFIX' AND p.jersey_number=71 AND p.batting_style='RIGHT_HAND' AND p.bowling_style='FAST') OR (u.full_name='Registered Player Two $SUFFIX' AND p.jersey_number=72 AND p.batting_style='LEFT_HAND' AND p.bowling_style='OFF_SPIN'))")"
 [[ "$DB_ROSTER" == "2" ]] || fail "database roster did not preserve jersey/batting/bowling data (found $DB_ROSTER)"
 
+# Force a failure on the second roster membership insert to prove the complete
+# approval transaction rolls back team, tournament link, first player and status.
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+CREATE OR REPLACE FUNCTION ci_fail_registration_roster_member() RETURNS trigger
+LANGUAGE plpgsql AS $ci_fail_registration$
+DECLARE player_name text;
+BEGIN
+  SELECT u.full_name INTO player_name
+  FROM players p JOIN users u ON u.id = p.user_id
+  WHERE p.id = NEW.player_id;
+  IF player_name LIKE 'Rollback Failure Player %' THEN
+    RAISE EXCEPTION 'intentional CI roster failure';
+  END IF;
+  RETURN NEW;
+END;
+$ci_fail_registration$;
+CREATE TRIGGER ci_fail_registration_roster_member
+BEFORE INSERT ON team_members
+FOR EACH ROW EXECUTE FUNCTION ci_fail_registration_roster_member();
+SQL
+
+ROLLBACK_TEAM_NAME="Rollback Team $SUFFIX"
+ROLLBACK_REGISTRATION_PAYLOAD="$(jq -nc --arg team "$ROLLBACK_TEAM_NAME" --arg email "$EMAIL" --arg suffix "$SUFFIX" \
+  '{teamName:$team,city:"CI",contactName:"CI Organizer",contactEmail:$email,contactPhone:"9000000000",players:[{fullName:("Rollback First Player "+$suffix),jerseyNumber:31,battingStyle:"RIGHT_HAND",bowlingStyle:"FAST"},{fullName:("Rollback Failure Player "+$suffix),jerseyNumber:32,battingStyle:"LEFT_HAND",bowlingStyle:"OFF_SPIN"}]}')"
+ROLLBACK_REGISTRATION="$(status_request 201 -X POST "$BASE_URL/public/tournaments/$TOURNAMENT_ID/registrations" \
+  -H 'Content-Type: application/json' --data "$ROLLBACK_REGISTRATION_PAYLOAD")"
+ROLLBACK_REGISTRATION_ID="$(jq -r '.id // empty' <<<"$ROLLBACK_REGISTRATION")"
+[[ -n "$ROLLBACK_REGISTRATION_ID" ]] || fail "rollback registration returned no id"
+
+ROLLBACK_STATUS="$(curl -sS -o "$TMP_DIR/rollback-approval.json" -w '%{http_code}' \
+  -X PATCH "$BASE_URL/tournaments/$TOURNAMENT_ID/registrations/$ROLLBACK_REGISTRATION_ID" \
+  "${AUTH[@]}" -H 'Content-Type: application/json' --data '{"status":"APPROVED","note":"CI forced rollback"}')"
+psql -X -v ON_ERROR_STOP=1 -c "DROP TRIGGER ci_fail_registration_roster_member ON team_members; DROP FUNCTION ci_fail_registration_roster_member();"
+
+[[ "$ROLLBACK_STATUS" == "500" ]] || fail "forced roster failure should return HTTP 500, got $ROLLBACK_STATUS"
+ROLLBACK_STATE="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT status FROM tournament_team_registrations WHERE id='$ROLLBACK_REGISTRATION_ID'")"
+ROLLBACK_TEAM_COUNT="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM teams WHERE name='$ROLLBACK_TEAM_NAME'")"
+ROLLBACK_LINK_COUNT="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM tournament_teams tt JOIN teams t ON t.id=tt.team_id WHERE t.name='$ROLLBACK_TEAM_NAME'")"
+ROLLBACK_PLAYER_COUNT="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM users WHERE full_name IN ('Rollback First Player $SUFFIX','Rollback Failure Player $SUFFIX')")"
+[[ "$ROLLBACK_STATE" == "PENDING" ]] || fail "failed approval must leave registration PENDING (got $ROLLBACK_STATE)"
+[[ "$ROLLBACK_TEAM_COUNT" == "0" && "$ROLLBACK_LINK_COUNT" == "0" && "$ROLLBACK_PLAYER_COUNT" == "0" ]] || \
+  fail "failed approval left partial records (teams=$ROLLBACK_TEAM_COUNT links=$ROLLBACK_LINK_COUNT users=$ROLLBACK_PLAYER_COUNT)"
+
 echo "PASS: public registration -> approval -> team roster -> match squad -> Playing XI"
 echo "PASS: duplicate approval rejected with HTTP 409"
 echo "PASS: jersey numbers and batting/bowling styles persisted"
 echo "PASS: concurrent Playing XI selection is capped at exactly 11 players"
+echo "PASS: failed roster approval rolls back team, tournament link, players and registration status"
