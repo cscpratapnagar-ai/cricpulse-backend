@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const ui = readFileSync('frontend-contract/src/app/match-result.component.ts', 'utf8');
 const api = readFileSync('src/main/java/com/cricket/platform/match/MatchResultController.java', 'utf8');
+const resultService = readFileSync('src/main/java/com/cricket/platform/match/MatchResultService.java', 'utf8');
 
 for (const [label, source, tokens] of [
   ['frontend', ui, [
@@ -25,5 +26,9 @@ for (const [label, source, tokens] of [
   for (const token of tokens) {
     assert.ok(source.includes(token), `Missing ${label} correction integration contract: ${token}`);
   }
+}
+
+for (const token of ['m.result_version', 'int resultVersion']) {
+  assert.ok(resultService.includes(token), `Missing backend result-version contract: ${token}`);
 }
 console.log('Frontend/backend match-result correction integration contract passed.');
