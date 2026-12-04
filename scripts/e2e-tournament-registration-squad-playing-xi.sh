@@ -186,7 +186,7 @@ RESELECTED_ROLE_COUNT="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FR
 # Restore a complete designated-role baseline after the intentional remove/reselect
 # lifecycle above. The next LIVE/COMPLETED assertions must prove these existing
 # assignments remain unchanged when both mutation endpoints are rejected.
-api -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" \\
+api -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" \
   --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$PLAYER_TWO_ID" '{teamId:$team,playerId:$player,captain:true,viceCaptain:true,wicketKeeper:true}')" >/dev/null
 BASELINE_ROLE_COUNTS="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FILTER (WHERE is_captain), count(*) FILTER (WHERE is_vice_captain), count(*) FILTER (WHERE is_wicket_keeper) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_playing_xi=TRUE")"
 [[ "$BASELINE_ROLE_COUNTS" == "1|1|1" ]] || fail "pre-lock Playing XI must have exactly one captain, vice-captain and wicket-keeper (got $BASELINE_ROLE_COUNTS)"
