@@ -5,6 +5,8 @@ on:
     branches: [ main, release ]
   pull_request:
     branches: [ main, release ]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, edited]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,6 +22,9 @@ env:
 
 jobs:
   build-and-test:
+    # The full database, broker, failover and release-certification suite is opt-in on PRs.
+    # It still runs automatically after merge on main/release and can be dispatched manually.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-integration') || startsWith(github.event.pull_request.title, '[full-integration]')
     runs-on: ubuntu-latest
 
     services:

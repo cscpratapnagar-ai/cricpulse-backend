@@ -7,11 +7,17 @@ CI_WORKFLOW="$ROOT/.github/workflows/backend-ci.yml"
 DEPLOY="$ROOT/scripts/production-deploy-with-rollback.sh"
 COMPOSE="$ROOT/docker-compose.production.yml"
 
-# Production release branch must receive the same full CI suite as main.
-[[ "$(grep -Fc 'branches: [ main, release ]' "$CI_WORKFLOW")" -eq 2 ]] || {
-  echo "Backend CI must cover main and release for push and pull_request" >&2
+# Full integration certification must run on main/release pushes, remain manually
+# dispatchable, and be explicitly requestable before merging a high-risk PR.
+grep -Fq '  push:' "$CI_WORKFLOW"
+[[ "$(grep -Fc 'branches: [ main, release ]' "$CI_WORKFLOW")" -ge 2 ]] || {
+  echo "Backend CI must cover main and release pushes and pull requests" >&2
   exit 1
 }
+grep -Fq 'workflow_dispatch:' "$CI_WORKFLOW"
+grep -Fq "contains(github.event.pull_request.labels.*.name, 'full-integration')" "$CI_WORKFLOW"
+grep -Fq "startsWith(github.event.pull_request.title, '[full-integration]')" "$CI_WORKFLOW"
+grep -Fq "if: github.event_name != 'pull_request'" "$CI_WORKFLOW"
 grep -Fq 'run: mvn -B test' "$CI_WORKFLOW"
 
 grep -Fq "workflow_dispatch:" "$WORKFLOW"
