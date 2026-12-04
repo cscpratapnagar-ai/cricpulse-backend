@@ -72,6 +72,55 @@ public class TournamentController {
  }
  void ensureTeamCanBeRemoved(UUID tournamentId,UUID teamId){Integer fixtures=jdbc.queryForObject("SELECT COUNT(*) FROM tournament_matches tm JOIN matches m ON m.id=tm.match_id WHERE tm.tournament_id=? AND (m.team_a_id=? OR m.team_b_id=?)",Integer.class,tournamentId,teamId,teamId);if(fixtures!=null&&fixtures>0)throw new ResponseStatusException(HttpStatus.CONFLICT,"Team cannot be removed after tournament fixtures have been created; remove or reset those fixtures first");}
  private void ensureTournamentNotCompleted(UUID id){String status=jdbc.queryForObject("SELECT status FROM tournaments WHERE id=?",String.class,id);if("COMPLETED".equals(status))throw new ResponseStatusException(HttpStatus.CONFLICT,"Completed tournament cannot be rescheduled");}
+
+ @GetMapping("/{id}/matchday-readiness")
+ public MatchdayReadinessResponse matchdayReadiness(@PathVariable UUID id, Authentication authentication) {
+  if(authentication==null || !authentication.isAuthenticated())
+   throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Authentication is required");
+  boolean admin=authentication.getAuthorities().stream()
+    .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+    .anyMatch("ROLE_ADMIN"::equals);
+  if(!admin) requireOwner(id,authentication);
+  MatchdayTournamentSummary tournament=jdbc.query("""
+    SELECT id,name,format,overs,status FROM tournaments WHERE id=?
+    """,rs->rs.next()?new MatchdayTournamentSummary(rs.getObject("id",UUID.class),rs.getString("name"),
+      rs.getString("format"),rs.getInt("overs"),rs.getString("status")):null,id);
+  if(tournament==null) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Tournament not found");
+  List<MatchdayFixtureReadiness> readiness=jdbc.query("""
+    SELECT tm.match_id,tm.fixture_number,tm.stage,m.name AS match_name,
+      m.team_a_id,ta.name AS team_a_name,m.team_b_id,tb.name AS team_b_name,
+      m.status,m.scheduled_at,
+      (SELECT COUNT(*) FROM match_players mp WHERE mp.match_id=m.id AND mp.team_id=m.team_a_id AND mp.is_playing_xi=TRUE) AS team_a_xi_count,
+      (SELECT COUNT(*) FROM match_players mp WHERE mp.match_id=m.id AND mp.team_id=m.team_b_id AND mp.is_playing_xi=TRUE) AS team_b_xi_count,
+      (m.toss_winner_team_id IS NOT NULL AND m.toss_decision IS NOT NULL) AS toss_recorded,
+      (SELECT COUNT(*) FROM match_staff ms WHERE ms.match_id=m.id AND ms.role='SCORER') AS scorer_count,
+      (SELECT COUNT(*) FROM match_staff ms WHERE ms.match_id=m.id AND ms.role='UMPIRE') AS umpire_count,
+      (SELECT COUNT(*) FROM match_staff ms WHERE ms.match_id=m.id AND ms.role='STREAMER') AS streamer_count,
+      EXISTS (SELECT 1 FROM user_entitlements ue WHERE ue.tournament_id=tm.tournament_id
+        AND ue.package_code='BROADCAST_ADDON' AND ue.revoked_at IS NULL
+        AND (ue.expires_at IS NULL OR ue.expires_at>now())) AS broadcast_package_active
+    FROM tournament_matches tm
+    JOIN matches m ON m.id=tm.match_id
+    JOIN teams ta ON ta.id=m.team_a_id
+    JOIN teams tb ON tb.id=m.team_b_id
+    WHERE tm.tournament_id=?
+    ORDER BY COALESCE(tm.fixture_number,999999),m.scheduled_at NULLS LAST,m.created_at
+    """,(rs,n)->new MatchdayFixtureReadiness(rs.getObject("match_id",UUID.class),
+      rs.getObject("fixture_number",Integer.class),rs.getString("stage"),rs.getString("match_name"),
+      rs.getObject("team_a_id",UUID.class),rs.getString("team_a_name"),
+      rs.getObject("team_b_id",UUID.class),rs.getString("team_b_name"),rs.getString("status"),
+      rs.getObject("scheduled_at",OffsetDateTime.class),rs.getInt("team_a_xi_count"),
+      rs.getInt("team_b_xi_count"),rs.getBoolean("toss_recorded"),rs.getInt("scorer_count"),
+      rs.getInt("umpire_count"),rs.getInt("streamer_count"),rs.getBoolean("broadcast_package_active")),id);
+  return new MatchdayReadinessResponse(tournament,readiness,readiness.size());
+ }
+ public record MatchdayTournamentSummary(UUID id,String name,String format,int overs,String status) {}
+ public record MatchdayFixtureReadiness(UUID matchId,Integer fixtureNumber,String stage,String matchName,
+   UUID teamAId,String teamAName,UUID teamBId,String teamBName,String status,OffsetDateTime scheduledAt,
+   int teamAXiCount,int teamBXiCount,boolean tossRecorded,int scorerCount,int umpireCount,int streamerCount,
+   boolean broadcastPackageActive) {}
+ public record MatchdayReadinessResponse(MatchdayTournamentSummary tournament,
+   List<MatchdayFixtureReadiness> fixtures,int totalFixtures) {}
  private UUID ownerId(Authentication a){try{return jdbc.queryForObject("SELECT id FROM users WHERE LOWER(TRIM(email))=LOWER(TRIM(?)) OR CAST(id AS TEXT)=?",UUID.class,a.getName(),a.getName());}catch(Exception e){throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"User not found");}}
  private void requireOwner(UUID id,Authentication a){UUID userId=ownerId(a);Integer n=jdbc.queryForObject("SELECT COUNT(*) FROM tournaments t WHERE t.id=? AND (t.owner_id=? OR EXISTS (SELECT 1 FROM tournament_staff ts WHERE ts.tournament_id=t.id AND ts.user_id=? AND ts.role='MANAGER'))",Integer.class,id,userId,userId);if(n==null||n==0)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Tournament not found");}
  private static double calculateNrr(int runsFor,int runsAgainst,double ballsFor,double ballsAgainst){if(ballsFor<=0||ballsAgainst<=0)return 0.0;double nrr=(runsFor/(ballsFor/6.0))-(runsAgainst/(ballsAgainst/6.0));return Math.round(nrr*1000.0)/1000.0;}
