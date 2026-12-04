@@ -36,7 +36,16 @@ class SelectPlayingXiTest {
         var order = inOrder(jdbc);
         order.verify(jdbc).queryForObject("SELECT id FROM matches WHERE id = ? FOR UPDATE", UUID.class, matchId);
         order.verify(jdbc).queryForObject("SELECT COUNT(*) FROM match_players WHERE match_id = ? AND team_id = ? AND is_playing_xi = TRUE", Integer.class, matchId, teamId);
-        verify(jdbc).update("""\n                INSERT INTO match_players(match_id, team_id, player_id, is_playing_xi, is_captain, is_vice_captain, is_wicket_keeper)\n                VALUES (?, ?, ?, TRUE, ?, ?, ?)\n                ON CONFLICT (match_id, player_id) DO UPDATE SET\n                    team_id = EXCLUDED.team_id,\n                    is_playing_xi = TRUE,\n                    is_captain = EXCLUDED.is_captain,\n                    is_vice_captain = EXCLUDED.is_vice_captain,\n                    is_wicket_keeper = EXCLUDED.is_wicket_keeper\n                """, matchId, teamId, playerId, true, false, false);
+        verify(jdbc).update("""
+                INSERT INTO match_players(match_id, team_id, player_id, is_playing_xi, is_captain, is_vice_captain, is_wicket_keeper)
+                VALUES (?, ?, ?, TRUE, ?, ?, ?)
+                ON CONFLICT (match_id, player_id) DO UPDATE SET
+                    team_id = EXCLUDED.team_id,
+                    is_playing_xi = TRUE,
+                    is_captain = EXCLUDED.is_captain,
+                    is_vice_captain = EXCLUDED.is_vice_captain,
+                    is_wicket_keeper = EXCLUDED.is_wicket_keeper
+                """, matchId, teamId, playerId, true, false, false);
     }
 
     @Test
