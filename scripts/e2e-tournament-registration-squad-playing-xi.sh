@@ -74,7 +74,7 @@ AUTH=(-H "Authorization: Bearer $TOKEN")
 # The registration row lock must serialize them: exactly one 200 and one 409.
 for attempt in A B; do
   (
-    curl -sS -b "$COOKIE_JAR" -c "$COOKIE_JAR" -o "$TMP_DIR/review-$attempt.json" -w '%{http_code}' \
+    curl -sS -o "$TMP_DIR/review-$attempt.json" -w '%{http_code}' \
       -X PATCH "$BASE_URL/tournaments/$TOURNAMENT_ID/registrations/$REGISTRATION_ID" \
       "${AUTH[@]}" -H 'Content-Type: application/json' --data '{"status":"APPROVED","note":"CI concurrent approval"}' \
       > "$TMP_DIR/review-$attempt.status"
