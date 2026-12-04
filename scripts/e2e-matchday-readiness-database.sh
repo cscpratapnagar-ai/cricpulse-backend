@@ -51,7 +51,6 @@ request_status() {
 }
 
 echo "[1/8] Verify empty tournament response and delegated manager authorization"
-EMPTY_TOURNAMENT="$(curl -fsS "$BASE_URL/tournaments/$TOURNAMENT_ID" "${OWNER_AUTH[@]}")"
 EMPTY_JSON="$(request_status 200 "$OWNER_TOKEN")"
 jq -e --arg id "$TOURNAMENT_ID" '.tournament.id == $id and .totalFixtures == 0 and (.fixtures | length) == 0' <<<"$EMPTY_JSON" >/dev/null \
   || fail "empty tournament response does not preserve tournament identity and zero fixtures"
@@ -125,7 +124,8 @@ ORIGINAL_ROLE="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT role FROM users WHE
 restore_role() { psql -X -v ON_ERROR_STOP=1 -c "UPDATE users SET role='$ORIGINAL_ROLE' WHERE id='$OWNER_USER_ID'" >/dev/null; }
 trap 'restore_role; rm -rf "$TMP_DIR"' EXIT
 psql -X -v ON_ERROR_STOP=1 -c "UPDATE users SET role='ADMIN' WHERE id='$OWNER_USER_ID'" >/dev/null
-ADMIN_DATA="$(request_status 200 "$OWNER_TOKEN")"
+ADMIN_TOKEN="$(login_token "$OWNER_EMAIL")"
+ADMIN_DATA="$(request_status 200 "$ADMIN_TOKEN")"
 jq -e --arg id "$TOURNAMENT_ID" '.tournament.id == $id and .totalFixtures == 6' <<<"$ADMIN_DATA" >/dev/null || fail "admin could not read readiness"
 
 echo "[7/8] Inspect query plan and enforce bounded single-fixture snapshot query"
