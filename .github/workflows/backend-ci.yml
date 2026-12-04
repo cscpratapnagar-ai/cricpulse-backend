@@ -308,7 +308,7 @@ jobs:
             cat "$RUNNER_TEMP/cricpulse-api.log" >&2 || true
             exit 1
           fi
-          echo "PASS: Match-Day Readiness route registered in the live API
+          echo "PASS: Match-Day Readiness route registered in the live API"
 
       - name: Start Toxiproxy for controlled API-to-broker network faults
         run: |
