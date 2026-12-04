@@ -136,6 +136,53 @@ done
 XI="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
 [[ "$(jq --arg team "$TEAM_ID" '[.[] | select(.teamId==$team)] | length' <<<"$XI")" == "11" ]] || fail "Playing XI must persist exactly 11 players after concurrent selection"
 
+# Race two different players for each designated role. Match-row locking and
+# the partial unique indexes must leave exactly one captain, vice-captain and keeper.
+assert_single_role() {
+  local role="$1" column="$2"
+  local captain=false vice=false keeper=false
+  case "$role" in
+    captain) captain=true ;;
+    viceCaptain) vice=true ;;
+    wicketKeeper) keeper=true ;;
+    *) fail "unsupported Playing XI role: $role" ;;
+  esac
+  for attempt in A B; do
+    local player_id
+    if [[ "$attempt" == "A" ]]; then player_id="$PLAYER_ONE_ID"; else player_id="$PLAYER_TWO_ID"; fi
+    (
+      curl -sS -o "$TMP_DIR/role-$role-$attempt.json" -w '%{http_code}' \
+        -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" "${AUTH[@]}" -H 'Content-Type: application/json' \
+        --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$player_id" --argjson captain "$captain" --argjson vice "$vice" --argjson keeper "$keeper" \
+          '{teamId:$team,playerId:$player,captain:$captain,viceCaptain:$vice,wicketKeeper:$keeper}')" \
+        > "$TMP_DIR/role-$role-$attempt.status"
+    ) &
+  done
+  wait
+  for attempt in A B; do
+    local code
+    code="$(cat "$TMP_DIR/role-$role-$attempt.status")"
+    [[ "$code" =~ ^2 ]] || { cat "$TMP_DIR/role-$role-$attempt.json" >&2; fail "concurrent $role assignment failed with HTTP $code"; }
+  done
+  local count
+  count="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND is_playing_xi=TRUE AND $column=TRUE")"
+  [[ "$count" == "1" ]] || fail "expected exactly one $role in Playing XI, found $count"
+}
+assert_single_role captain is_captain
+assert_single_role viceCaptain is_vice_captain
+assert_single_role wicketKeeper is_wicket_keeper
+
+# Removing and reselecting a player must safely release the XI slot and restore it.
+api -X DELETE "$BASE_URL/matches/$MATCH_ID/playing-xi/$TEAM_ID/$PLAYER_ONE_ID" >/dev/null
+XI_AFTER_REMOVE="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
+[[ "$(jq --arg team "$TEAM_ID" '[.[] | select(.teamId==$team)] | length' <<<"$XI_AFTER_REMOVE")" == "10" ]] || fail "removing one player must reduce the Playing XI to 10"
+api -X POST "$BASE_URL/matches/$MATCH_ID/playing-xi" \
+  --data "$(jq -nc --arg team "$TEAM_ID" --arg player "$PLAYER_ONE_ID" '{teamId:$team,playerId:$player,captain:false,viceCaptain:false,wicketKeeper:false}')" >/dev/null
+XI_AFTER_RESELECT="$(api "$BASE_URL/matches/$MATCH_ID/playing-xi")"
+[[ "$(jq --arg team "$TEAM_ID" '[.[] | select(.teamId==$team)] | length' <<<"$XI_AFTER_RESELECT")" == "11" ]] || fail "reselecting a removed player must restore the Playing XI to 11"
+RESELECTED_ROLE_COUNT="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM match_players WHERE match_id='$MATCH_ID' AND team_id='$TEAM_ID' AND player_id='$PLAYER_ONE_ID' AND (is_captain OR is_vice_captain OR is_wicket_keeper)")"
+[[ "$RESELECTED_ROLE_COUNT" == "0" ]] || fail "reselected player should not retain designated roles"
+
 DB_ROSTER="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM team_members tm JOIN players p ON p.id=tm.player_id JOIN users u ON u.id=p.user_id WHERE tm.team_id='$TEAM_ID' AND ((u.full_name='Registered Player One $SUFFIX' AND p.jersey_number=71 AND p.batting_style='RIGHT_HAND' AND p.bowling_style='FAST') OR (u.full_name='Registered Player Two $SUFFIX' AND p.jersey_number=72 AND p.batting_style='LEFT_HAND' AND p.bowling_style='OFF_SPIN'))")"
 [[ "$DB_ROSTER" == "2" ]] || fail "database roster did not preserve jersey/batting/bowling data (found $DB_ROSTER)"
 

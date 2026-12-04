@@ -48,7 +48,7 @@ public class SelectPlayingXi {
 
     @Transactional
     public void remove(UUID matchId, UUID teamId, UUID playerId, Authentication authentication) {
-        requireAuthenticated(authentication); requireMatch(matchId); requireMatchTeam(matchId, teamId); requireTeamManager(teamId, authentication); requireScheduledMatch(matchId);
+        requireAuthenticated(authentication); requireMatch(matchId); lockMatchForPlayingXi(matchId); requireMatchTeam(matchId, teamId); requireTeamManager(teamId, authentication); requireScheduledMatch(matchId);
         int deleted = jdbc.update("DELETE FROM match_players WHERE match_id = ? AND team_id = ? AND player_id = ?", matchId, teamId, playerId);
         if (deleted == 0) throw new PlayingXiException("PLAYING_XI_PLAYER_NOT_FOUND", "Player is not currently in the Playing XI.");
     }

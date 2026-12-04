@@ -67,6 +67,26 @@ class SelectPlayingXiTest {
         verify(jdbc, never()).update(contains("SET is_captain = FALSE"), org.mockito.ArgumentMatchers.<Object[]>any());
     }
 
+    @Test
+    void locksMatchBeforeRemovingPlayingXiPlayer() {
+        UUID matchId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        Authentication auth = authenticated("owner@example.com");
+        doReturn(1).when(jdbc).queryForObject(contains("SELECT COUNT(*) FROM matches WHERE id = ?"), eq(Integer.class), eq(matchId));
+        doReturn(matchId).when(jdbc).queryForObject(contains("FOR UPDATE"), eq(UUID.class), eq(matchId));
+        doReturn(1).when(jdbc).queryForObject(contains("team_a_id = ? OR team_b_id = ?"), eq(Integer.class), eq(matchId), eq(teamId), eq(teamId));
+        doReturn(1).when(jdbc).queryForObject(contains("FROM teams t JOIN users u"), eq(Integer.class), eq(teamId), eq("owner@example.com"), eq("owner@example.com"));
+        doReturn("SCHEDULED").when(jdbc).queryForObject(contains("SELECT status FROM matches"), eq(String.class), eq(matchId));
+        when(jdbc.update("DELETE FROM match_players WHERE match_id = ? AND team_id = ? AND player_id = ?", matchId, teamId, playerId)).thenReturn(1);
+
+        selector.remove(matchId, teamId, playerId, auth);
+
+        var order = inOrder(jdbc);
+        order.verify(jdbc).queryForObject("SELECT id FROM matches WHERE id = ? FOR UPDATE", UUID.class, matchId);
+        order.verify(jdbc).update("DELETE FROM match_players WHERE match_id = ? AND team_id = ? AND player_id = ?", matchId, teamId, playerId);
+    }
+
     private Authentication authenticated(String principal) {
         Authentication auth = mock(Authentication.class);
         when(auth.isAuthenticated()).thenReturn(true);
